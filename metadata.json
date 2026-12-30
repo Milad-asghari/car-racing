@@ -1,0 +1,6 @@
+{
+  "name": "Alpenglow Pass",
+  "description": "A realistic 3D mountain car racing game set along a winding alpine pass at sunset.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
