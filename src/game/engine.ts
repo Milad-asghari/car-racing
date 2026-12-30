@@ -644,7 +644,7 @@ export function createRaceEngine(
         // Subtle revving on grid while waiting for lights out
         const inp = readInput();
         player.rpm = 1400 + inp.throttle * 4200;
-        audio.updateContinuous(true, player.rpm, inp.throttle, 0, 0, false);
+        audio.updateContinuous(true, player.rpm, inp.throttle, 0, 0, false, player.gear);
       } else {
         raceTime += dt;
         const playerInput = readInput();
@@ -731,6 +731,7 @@ export function createRaceEngine(
           player.speed,
           player.slipRatio,
           player.nitroActive,
+          player.gear,
         );
 
         // Check race completion
