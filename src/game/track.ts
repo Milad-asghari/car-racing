@@ -43,38 +43,102 @@ export interface TrackData {
   nitroPads: NitroPadSpec[];
 }
 
+import { MapId } from './types';
+
 export const ROAD_HALF_WIDTH = 6.8; // 13.6m wide mountain pass highway (plenty of room for 2-wide racing + drifting)
 
 /**
- * Hand-sculpted closed alpine mountain circuit.
- * Starts on a straight overlook facing directly toward the dramatic sunset mountain valley & peaks.
- * Includes sweeping fast curves, climbing switchbacks, a ridge straightaway, rock tunnel bend, and downhill hairpins.
+ * Hand-sculpted closed circuit control points for each selectable map.
+ * Every circuit starts on a straightaway heading straight toward -Z for clean launches & vistas.
  */
-const CONTROL_POINTS: Vec3[] = [
-  // Start / Finish overlook straight heading dead straight toward -Z (the blazing sunset horizon)
-  { x: 0, y: 18.0, z: 100 },
-  { x: 0, y: 18.0, z: 30 },
-  { x: 0, y: 18.0, z: -45 },
-  { x: -6, y: 20.0, z: -120 },
-  // Sweeping left alpine crest curve
-  { x: -58, y: 25.0, z: -175 },
-  { x: -135, y: 31.0, z: -195 },
-  { x: -205, y: 35.5, z: -165 },
-  // High mountain ridge pass (north-west hairpin)
-  { x: -240, y: 39.0, z: -98 },
-  { x: -215, y: 41.0, z: -20 },
-  // Dramatic cliffside S-bends climbing east-south
-  { x: -158, y: 38.5, z: 18 },
-  { x: -135, y: 34.0, z: 85 },
-  { x: -182, y: 29.0, z: 155 },
-  // Southern canyon sweeping hairpin returning east
-  { x: -150, y: 24.5, z: 228 },
-  { x: -65, y: 21.0, z: 252 },
-  { x: 25, y: 19.5, z: 238 },
-  // Smooth sweeping entry onto the straightaway
-  { x: 46, y: 18.5, z: 198 },
-  { x: 0, y: 18.0, z: 158 },
-];
+const MAP_CONTROL_POINTS: Record<MapId, Vec3[]> = {
+  'alpenglow-pass': [
+    // Start / Finish overlook straight heading dead straight toward -Z (the blazing sunset horizon)
+    { x: 0, y: 18.0, z: 100 },
+    { x: 0, y: 18.0, z: 30 },
+    { x: 0, y: 18.0, z: -45 },
+    { x: -6, y: 20.0, z: -120 },
+    // Sweeping left alpine crest curve
+    { x: -58, y: 25.0, z: -175 },
+    { x: -135, y: 31.0, z: -195 },
+    { x: -205, y: 35.5, z: -165 },
+    // High mountain ridge pass (north-west hairpin)
+    { x: -240, y: 39.0, z: -98 },
+    { x: -215, y: 41.0, z: -20 },
+    // Dramatic cliffside S-bends climbing east-south
+    { x: -158, y: 38.5, z: 18 },
+    { x: -135, y: 34.0, z: 85 },
+    { x: -182, y: 29.0, z: 155 },
+    // Southern canyon sweeping hairpin returning east
+    { x: -150, y: 24.5, z: 228 },
+    { x: -65, y: 21.0, z: 252 },
+    { x: 25, y: 19.5, z: 238 },
+    // Smooth sweeping entry onto the straightaway
+    { x: 46, y: 18.5, z: 198 },
+    { x: 0, y: 18.0, z: 158 },
+  ],
+  'redrock-canyon': [
+    // Fast canyon launch straight heading into glowing copper mesas (-Z)
+    { x: 0, y: 16.0, z: 120 },
+    { x: 0, y: 16.0, z: 25 },
+    { x: 0, y: 17.5, z: -68 },
+    { x: 20, y: 21.0, z: -162 },
+    // Wide high-speed sweeping right mesa bend
+    { x: 96, y: 25.0, z: -222 },
+    { x: 182, y: 24.0, z: -196 },
+    { x: 224, y: 20.0, z: -115 },
+    // Desert canyon S-sweepers
+    { x: 180, y: 17.0, z: -28 },
+    { x: 112, y: 18.5, z: 32 },
+    { x: 146, y: 23.0, z: 118 },
+    { x: 194, y: 27.0, z: 202 },
+    { x: 132, y: 25.0, z: 270 },
+    { x: 35, y: 20.0, z: 268 },
+    { x: -32, y: 17.5, z: 215 },
+    { x: 0, y: 16.0, z: 172 },
+  ],
+  'glacier-ridge': [
+    // Icy ridge launch straight (-Z)
+    { x: 0, y: 24.0, z: 115 },
+    { x: 0, y: 25.0, z: 30 },
+    { x: 0, y: 28.0, z: -55 },
+    { x: -18, y: 34.0, z: -140 },
+    // Dramatic climbing glacier hairpins
+    { x: -95, y: 42.0, z: -198 },
+    { x: -185, y: 48.0, z: -185 },
+    { x: -245, y: 45.0, z: -112 },
+    { x: -195, y: 39.0, z: -48 },
+    { x: -120, y: 35.0, z: -18 },
+    { x: -102, y: 38.0, z: 58 },
+    { x: -175, y: 43.0, z: 125 },
+    { x: -222, y: 40.0, z: 202 },
+    { x: -148, y: 33.0, z: 258 },
+    { x: -58, y: 27.0, z: 245 },
+    { x: 24, y: 25.0, z: 208 },
+    { x: 0, y: 24.0, z: 165 },
+  ],
+  'volcanic-caldera': [
+    // Blazing caldera ridge straight (-Z)
+    { x: 0, y: 22.0, z: 125 },
+    { x: 0, y: 22.5, z: 30 },
+    { x: 0, y: 24.0, z: -65 },
+    { x: -12, y: 27.5, z: -165 },
+    // Wide volcanic rim sweepers
+    { x: -86, y: 35.0, z: -245 },
+    { x: -185, y: 41.0, z: -238 },
+    { x: -268, y: 38.0, z: -158 },
+    { x: -275, y: 30.0, z: -48 },
+    { x: -212, y: 26.0, z: 35 },
+    // Technical caldera chicane
+    { x: -142, y: 29.0, z: 75 },
+    { x: -176, y: 34.0, z: 158 },
+    { x: -135, y: 36.0, z: 242 },
+    { x: -35, y: 30.0, z: 278 },
+    { x: 64, y: 24.5, z: 245 },
+    { x: 68, y: 22.5, z: 185 },
+    { x: 0, y: 22.0, z: 168 },
+  ],
+};
 
 function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
   const t2 = t * t;
@@ -120,10 +184,11 @@ function evaluateClosedSpline(points: Vec3[], u: number): Vec3 {
   };
 }
 
-export function buildTrackData(sampleCount = 480): TrackData {
+export function buildTrackData(sampleCount = 480, mapId: MapId = 'alpenglow-pass'): TrackData {
+  const controlPoints = MAP_CONTROL_POINTS[mapId] ?? MAP_CONTROL_POINTS['alpenglow-pass'];
   const rawPositions: Vec3[] = [];
   for (let i = 0; i < sampleCount; i++) {
-    rawPositions.push(evaluateClosedSpline(CONTROL_POINTS, i / sampleCount));
+    rawPositions.push(evaluateClosedSpline(controlPoints, i / sampleCount));
   }
 
   // Compute cumulative arc lengths
@@ -233,12 +298,35 @@ export function buildTrackData(sampleCount = 480): TrackData {
   }
 
   // Strategic launch ramps placed on straight/fast sections (first ramp clearly visible right past start gantry!)
-  const rampDefs: Array<{ t: number; lateral: number; length: number; width: number; height: number }> = [
-    { t: 0.046, lateral: 2.35, length: 11.5, width: 4.8, height: 1.65 },
-    { t: 0.28, lateral: -1.4, length: 12.0, width: 5.0, height: 1.85 },
-    { t: 0.62, lateral: 1.6, length: 11.5, width: 4.8, height: 1.75 },
-    { t: 0.8, lateral: -1.2, length: 12.0, width: 5.0, height: 1.9 },
-  ];
+  const rampDefs: Array<{ t: number; lateral: number; length: number; width: number; height: number }> =
+    mapId === 'redrock-canyon'
+      ? [
+          { t: 0.044, lateral: 2.2, length: 12.0, width: 5.0, height: 1.9 },
+          { t: 0.21, lateral: -1.2, length: 12.5, width: 5.2, height: 2.0 },
+          { t: 0.46, lateral: 1.4, length: 12.0, width: 5.0, height: 1.85 },
+          { t: 0.68, lateral: -1.6, length: 12.0, width: 5.0, height: 1.95 },
+          { t: 0.86, lateral: 0.0, length: 12.5, width: 5.4, height: 2.0 },
+        ]
+      : mapId === 'glacier-ridge'
+        ? [
+            { t: 0.048, lateral: -2.2, length: 11.5, width: 4.8, height: 1.85 },
+            { t: 0.30, lateral: 1.5, length: 12.0, width: 5.0, height: 2.1 },
+            { t: 0.56, lateral: -1.2, length: 11.5, width: 4.8, height: 1.9 },
+            { t: 0.78, lateral: 1.4, length: 12.0, width: 5.0, height: 1.95 },
+          ]
+        : mapId === 'volcanic-caldera'
+          ? [
+              { t: 0.044, lateral: 2.3, length: 12.0, width: 5.0, height: 2.0 },
+              { t: 0.24, lateral: -1.6, length: 12.5, width: 5.2, height: 2.15 },
+              { t: 0.52, lateral: 1.6, length: 12.0, width: 5.0, height: 2.05 },
+              { t: 0.74, lateral: -1.4, length: 12.5, width: 5.2, height: 2.15 },
+            ]
+          : [
+              { t: 0.046, lateral: 2.35, length: 11.5, width: 4.8, height: 1.65 },
+              { t: 0.28, lateral: -1.4, length: 12.0, width: 5.0, height: 1.85 },
+              { t: 0.62, lateral: 1.6, length: 11.5, width: 4.8, height: 1.75 },
+              { t: 0.8, lateral: -1.2, length: 12.0, width: 5.0, height: 1.9 },
+            ];
   const ramps: RampSpec[] = rampDefs.map((d, id) => ({
     id,
     s: d.t * totalLen,
@@ -251,11 +339,11 @@ export function buildTrackData(sampleCount = 480): TrackData {
   // Glowing nitro boost pads flush on tarmac (first pad clearly visible right past the checkered finish line!)
   const padDefs: Array<{ t: number; lateral: number; length: number; width: number }> = [
     { t: 0.022, lateral: -2.15, length: 9.0, width: 4.2 },
-    { t: 0.22, lateral: 0.0, length: 10.0, width: 4.4 },
-    { t: 0.42, lateral: 0.0, length: 10.0, width: 4.6 },
-    { t: 0.58, lateral: -1.6, length: 9.5, width: 4.4 },
-    { t: 0.76, lateral: 1.4, length: 10.0, width: 4.4 },
-    { t: 0.9, lateral: 0.0, length: 10.0, width: 4.6 },
+    { t: 0.16, lateral: 0.0, length: 10.0, width: 4.6 },
+    { t: 0.36, lateral: 1.2, length: 10.0, width: 4.5 },
+    { t: 0.56, lateral: -1.5, length: 9.5, width: 4.4 },
+    { t: 0.72, lateral: 1.4, length: 10.0, width: 4.5 },
+    { t: 0.88, lateral: 0.0, length: 10.5, width: 4.8 },
   ];
   const nitroPads: NitroPadSpec[] = padDefs.map((d, id) => ({
     id,
@@ -269,7 +357,7 @@ export function buildTrackData(sampleCount = 480): TrackData {
     samples,
     length: totalLen,
     halfWidth: ROAD_HALF_WIDTH,
-    controlPoints: CONTROL_POINTS,
+    controlPoints,
     bounds: { minX, maxX, minZ, maxZ },
     ramps,
     nitroPads,

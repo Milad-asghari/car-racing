@@ -481,6 +481,29 @@ export function createCarModel(
       pod.position.set(fx, 0.68, -2.02);
       bodyGroup.add(pod);
     }
+  } else if (archetype === 'gt3') {
+    // Wide GT3 hood extractor vent + twin endurance stripes
+    const vent = new THREE.Mesh(track(new THREE.BoxGeometry(0.68, 0.04, 0.62)), carbonMat);
+    vent.position.set(0, 0.80, -1.48);
+    vent.rotation.x = 0.14;
+    bodyGroup.add(vent);
+
+    const stripeGeo = track(new THREE.BoxGeometry(0.11, 0.015, 1.24));
+    for (const sx of [-0.46, 0.46]) {
+      const s = new THREE.Mesh(stripeGeo, accentMat);
+      s.position.set(sx, 0.78, -1.44);
+      s.rotation.x = 0.145;
+      bodyGroup.add(s);
+    }
+
+    // Front bumper dive-plane canards
+    const canardGeo = track(new THREE.BoxGeometry(0.24, 0.025, 0.34));
+    for (const side of [-1, 1]) {
+      const can = new THREE.Mesh(canardGeo, carbonMat);
+      can.position.set(side * 0.96, 0.36, -2.04);
+      can.rotation.z = side * 0.28;
+      bodyGroup.add(can);
+    }
   } else {
     // Classic GT single hood accent stripe
     const stripeGeo = track(new THREE.BoxGeometry(0.18, 0.015, 1.18));
@@ -547,10 +570,10 @@ export function createCarModel(
       bodyGroup.add(sp);
     }
   } else {
-    // Curved Airfoil GT / Hyper Rear Wing Spoiler + Swan-Neck Uprights
-    const wingW = archetype === 'hyper' ? 2.18 : 1.98;
-    const wingY = archetype === 'hyper' ? 1.18 : 1.13;
-    const wingZ = archetype === 'hyper' ? 2.16 : 2.02;
+    // Curved Airfoil GT / GT3 / Hyper Rear Wing Spoiler + Swan-Neck Uprights
+    const wingW = archetype === 'hyper' ? 2.18 : archetype === 'gt3' ? 2.24 : 1.98;
+    const wingY = archetype === 'hyper' ? 1.18 : archetype === 'gt3' ? 1.24 : 1.13;
+    const wingZ = archetype === 'hyper' ? 2.16 : archetype === 'gt3' ? 2.14 : 2.02;
     const foil = new THREE.Shape();
     foil.moveTo(-0.16, 0.01);
     foil.quadraticCurveTo(-0.02, 0.045, 0.16, 0.018);
@@ -568,19 +591,21 @@ export function createCarModel(
     wingGeo.rotateY(Math.PI / 2);
     const wingBlade = new THREE.Mesh(wingGeo, carbonMat);
     wingBlade.position.set(0, wingY, wingZ);
-    wingBlade.rotation.x = archetype === 'hyper' ? 0.18 : 0.14;
+    wingBlade.rotation.x = archetype === 'hyper' ? 0.18 : archetype === 'gt3' ? 0.2 : 0.14;
     wingBlade.castShadow = true;
     bodyGroup.add(wingBlade);
 
-    const endPlateGeo = track(new THREE.BoxGeometry(0.036, archetype === 'hyper' ? 0.24 : 0.16, 0.42));
-    const uprightGeo = track(new THREE.BoxGeometry(0.04, 0.36, 0.18));
+    const endPlateGeo = track(
+      new THREE.BoxGeometry(0.036, archetype === 'gt3' ? 0.28 : archetype === 'hyper' ? 0.24 : 0.16, 0.44),
+    );
+    const uprightGeo = track(new THREE.BoxGeometry(0.04, archetype === 'gt3' ? 0.44 : 0.36, 0.18));
     for (const side of [-1, 1]) {
       const ep = new THREE.Mesh(endPlateGeo, paintMat);
       ep.position.set(side * (wingW * 0.5 + 0.01), wingY - 0.01, wingZ);
       bodyGroup.add(ep);
 
       const up = new THREE.Mesh(uprightGeo, carbonMat);
-      up.position.set(side * 0.46, wingY - 0.18, wingZ - 0.06);
+      up.position.set(side * 0.46, wingY - (archetype === 'gt3' ? 0.21 : 0.18), wingZ - 0.06);
       up.rotation.x = -0.2;
       bodyGroup.add(up);
     }

@@ -10,8 +10,15 @@ import {
   ControlInput,
   GamePhase,
   HudSnapshot,
+  MapId,
   MinimapDot,
+  PlayerTelemetrySample,
+  RaceFinishSummary,
+  RaceMode,
   RaceStandingsEntry,
+  RemoteRacerState,
+  TRACK_MAPS,
+  getMapById,
 } from './types';
 import { TrackData, buildTrackData, sampleTrackAt } from './track';
 import {
@@ -64,13 +71,17 @@ interface Particle {
 }
 
 export interface RaceEngineController {
-  startRace: (skipCountdown?: boolean) => void;
+  startRace: (skipCountdown?: boolean, modeOverride?: RaceMode) => void;
   togglePause: () => void;
   resumeRace: () => void;
   restartRace: () => void;
   returnToTitle: () => void;
   setLivery: (livery: CarLivery) => void;
   setCarModel: (model: CarModelSpec) => void;
+  setMap: (mapId: MapId) => void;
+  setRaceMode: (mode: RaceMode) => void;
+  setRemoteRacers: (racers: RemoteRacerState[]) => void;
+  setTelemetryCallback: (cb: ((sample: PlayerTelemetrySample) => void) | null) => void;
   cycleCamera: () => void;
   toggleMute: () => void;
   setTouchInput: (patch: Partial<ControlInput>) => void;
@@ -84,6 +95,7 @@ export function createRaceEngine(
   onHudUpdate: (snapshot: HudSnapshot) => void,
   autoStart: boolean,
   initialModel: CarModelSpec = CAR_MODELS[0],
+  initialMapId: MapId = TRACK_MAPS[0].id,
 ): RaceEngineController {
   const isSoftwareGl = detectSoftwareGl();
 
@@ -105,12 +117,15 @@ export function createRaceEngine(
   renderer.domElement.setAttribute('data-testid', 'race-canvas');
   container.appendChild(renderer.domElement);
 
-  const scene = new THREE.Scene();
-  // Horizon-matched warm sunset haze fog
-  scene.fog = new THREE.FogExp2(0x9b4d38, 0.00145);
-  scene.background = new THREE.Color(0x9f503a);
+  // Active map & lighting setup
+  let activeMapId: MapId = initialMapId;
+  let activeMapSpec = getMapById(activeMapId);
+  let raceMode: RaceMode = 'solo';
 
-  // Studio environment reflections (PMREM RoomEnvironment) tuned so metallic paint gleams without washing out dark evergreens
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(activeMapSpec.theme.fogHex, activeMapSpec.theme.fogDensity);
+  scene.background = new THREE.Color(activeMapSpec.theme.fogHex);
+
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
   scene.environment = envRT.texture;
@@ -125,16 +140,16 @@ export function createRaceEngine(
   );
 
   // Build Sky, Textures, Track, World
-  const sky = createSunsetSky();
+  const sky = createSunsetSky(activeMapSpec.theme);
   scene.add(sky.mesh);
 
   const textures = createProceduralTextures(renderer.capabilities.getMaxAnisotropy());
-  const track: TrackData = buildTrackData(480);
-  const world = buildMountainWorld(track, textures, sky.sunDirection);
+  let track: TrackData = buildTrackData(480, activeMapId);
+  let world = buildMountainWorld(track, textures, sky.sunDirection, activeMapSpec.theme);
   scene.add(world.group);
 
-  // Balanced 3-point sunset lighting rig
-  const sunLight = new THREE.DirectionalLight(0xff9b44, 3.25);
+  // Balanced 3-point lighting rig
+  const sunLight = new THREE.DirectionalLight(activeMapSpec.theme.sunLightHex, activeMapSpec.theme.sunLightIntensity);
   sunLight.position.copy(sky.sunDirection).multiplyScalar(180);
   sunLight.castShadow = !isSoftwareGl;
   if (!isSoftwareGl) {
@@ -153,10 +168,14 @@ export function createRaceEngine(
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  const hemiLight = new THREE.HemisphereLight(0x6e6896, 0x3b241a, 0.72);
+  const hemiLight = new THREE.HemisphereLight(
+    activeMapSpec.theme.hemiSkyHex,
+    activeMapSpec.theme.hemiGroundHex,
+    activeMapSpec.theme.hemiIntensity,
+  );
   scene.add(hemiLight);
 
-  const rimLight = new THREE.DirectionalLight(0xd96645, 0.56);
+  const rimLight = new THREE.DirectionalLight(activeMapSpec.theme.rimHex, 0.56);
   rimLight.position.set(80, 45, 110);
   scene.add(rimLight);
 
@@ -166,9 +185,25 @@ export function createRaceEngine(
   // Build Cars & Rigs (multi-class grid with varied models!)
   let selectedLivery: CarLivery = initialLivery;
   let selectedModel: CarModelSpec = initialModel;
-  const aiModels: CarModelSpec[] = [CAR_MODELS[2], CAR_MODELS[0], CAR_MODELS[3]];
+  const aiModels: CarModelSpec[] = [CAR_MODELS[2], CAR_MODELS[0], CAR_MODELS[1]];
   let cars: CarState[] = [];
   const carRigs: CarMeshRig[] = [];
+
+  // Remote multiplayer friend rigs (real players synced via Firestore)
+  interface RemoteRigEntry {
+    rig: CarMeshRig;
+    modelId: string;
+    liveryId: string;
+    state: RemoteRacerState;
+    displayX: number;
+    displayY: number;
+    displayZ: number;
+    displayYaw: number;
+    wheelSpin: number;
+  }
+  const remoteEntries = new Map<string, RemoteRigEntry>();
+  let telemetryCallback: ((sample: PlayerTelemetrySample) => void) | null = null;
+  let lastTelemetryEmit = 0;
 
   function rebuildPlayerRig(): void {
     const oldRig = carRigs[0];
@@ -309,15 +344,31 @@ export function createRaceEngine(
     partGeo.attributes.color.needsUpdate = true;
   }
 
-  // Minimap pre-projection helper (uses real spline geometry!)
+  // Minimap pre-projection helper (recomputed whenever map switches!)
   const mapPad = 24;
   const mapW = 160;
   const mapH = 128;
-  const spanX = track.bounds.maxX - track.bounds.minX;
-  const spanZ = track.bounds.maxZ - track.bounds.minZ;
-  const mapScale = Math.min((mapW - mapPad * 2) / spanX, (mapH - mapPad * 2) / spanZ);
-  const mapOffsetX = (mapW - spanX * mapScale) * 0.5 - track.bounds.minX * mapScale;
-  const mapOffsetY = (mapH - spanZ * mapScale) * 0.5 - track.bounds.minZ * mapScale;
+  let mapScale = 1;
+  let mapOffsetX = 0;
+  let mapOffsetY = 0;
+  let minimapPath = '';
+
+  function rebuildMinimap(): void {
+    const spanX = Math.max(1, track.bounds.maxX - track.bounds.minX);
+    const spanZ = Math.max(1, track.bounds.maxZ - track.bounds.minZ);
+    mapScale = Math.min((mapW - mapPad * 2) / spanX, (mapH - mapPad * 2) / spanZ);
+    mapOffsetX = (mapW - spanX * mapScale) * 0.5 - track.bounds.minX * mapScale;
+    mapOffsetY = (mapH - spanZ * mapScale) * 0.5 - track.bounds.minZ * mapScale;
+    let pStr = '';
+    for (let i = 0; i <= track.samples.length; i += 4) {
+      const p = track.samples[i % track.samples.length].pos;
+      const mx = p.x * mapScale + mapOffsetX;
+      const my = p.z * mapScale + mapOffsetY;
+      pStr += (i === 0 ? 'M' : 'L') + `${mx.toFixed(1)},${my.toFixed(1)} `;
+    }
+    minimapPath = pStr + 'Z';
+  }
+  rebuildMinimap();
 
   function projectToMinimap(wx: number, wz: number): { x: number; y: number } {
     return {
@@ -326,13 +377,27 @@ export function createRaceEngine(
     };
   }
 
-  let minimapPath = '';
-  for (let i = 0; i <= track.samples.length; i += 4) {
-    const p = track.samples[i % track.samples.length].pos;
-    const mp = projectToMinimap(p.x, p.z);
-    minimapPath += (i === 0 ? 'M' : 'L') + `${mp.x.toFixed(1)},${mp.y.toFixed(1)} `;
+  function loadBestRecord(mapId: MapId): number | null {
+    try {
+      const saved = window.localStorage.getItem(`${BEST_TIME_KEY}_${mapId}`);
+      if (saved) return Number(saved) || null;
+      if (mapId === 'alpenglow-pass') {
+        const legacy = window.localStorage.getItem(BEST_TIME_KEY);
+        if (legacy) return Number(legacy) || null;
+      }
+    } catch {
+      return null;
+    }
+    return null;
   }
-  minimapPath += 'Z';
+
+  function saveBestRecord(mapId: MapId, timeSec: number): void {
+    try {
+      window.localStorage.setItem(`${BEST_TIME_KEY}_${mapId}`, String(timeSec));
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   // Game state & timing
   let phase: GamePhase = autoStart ? 'playing' : 'title';
@@ -343,13 +408,11 @@ export function createRaceEngine(
   let worldTime = 0;
   let trauma = 0;
   let lastHudEmit = 0;
-  let bestRecordTime: number | null = null;
-  try {
-    const saved = window.localStorage.getItem(BEST_TIME_KEY);
-    if (saved) bestRecordTime = Number(saved) || null;
-  } catch {
-    bestRecordTime = null;
-  }
+  let airCount = 0;
+  let prevAirborne = false;
+  let driftTime = 0;
+  let finishSummary: RaceFinishSummary | null = null;
+  let bestRecordTime: number | null = loadBestRecord(activeMapId);
 
   // Reusable math helpers outside animation loop (zero GC!)
   const _camTarget = new THREE.Vector3();
@@ -499,24 +562,81 @@ export function createRaceEngine(
   }
 
   function buildHudSnapshot(): HudSnapshot {
-    const ranked = sortStandings(cars);
+    const activeRemoteEntries = raceMode === 'solo' ? [] : Array.from(remoteEntries.values());
+    const localStandings = sortStandings(cars);
+    const combined: Array<{
+      id: string;
+      name: string;
+      isPlayer: boolean;
+      isFriend: boolean;
+      finished: boolean;
+      finishTime: number;
+      totalProgress: number;
+      bestLap: number;
+      colorHex: string;
+    }> = [];
+
+    for (const r of localStandings) {
+      // In versus mode with friends, hide AI fillers from podium count if desired or keep them as pack
+      if (raceMode === 'versus' && !r.isPlayer && activeRemoteEntries.length > 0) continue;
+      combined.push({
+        id: r.id,
+        name: r.name,
+        isPlayer: r.isPlayer,
+        isFriend: false,
+        finished: r.finished,
+        finishTime: r.finishTime,
+        totalProgress: r.totalProgress,
+        bestLap: r.bestLapTime,
+        colorHex: r.colorHex,
+      });
+    }
+    for (const rem of activeRemoteEntries) {
+      const liv = CAR_LIVERIES.find((l) => l.id === rem.liveryId) ?? CAR_LIVERIES[4];
+      combined.push({
+        id: rem.state.uid,
+        name: rem.state.name,
+        isPlayer: false,
+        isFriend: true,
+        finished: rem.state.finished,
+        finishTime: rem.state.finishTime,
+        totalProgress: rem.state.progress,
+        bestLap: 0,
+        colorHex: liv.hex,
+      });
+    }
+
+    combined.sort((a, b) => {
+      if (a.finished && b.finished) return a.finishTime - b.finishTime;
+      if (a.finished) return -1;
+      if (b.finished) return 1;
+      return b.totalProgress - a.totalProgress;
+    });
+
     const player = cars[0];
-    const playerPos = Math.max(1, ranked.findIndex((r) => r.isPlayer) + 1);
-    const standings: RaceStandingsEntry[] = ranked.map((r, idx) => ({
+    const playerPos = Math.max(1, combined.findIndex((r) => r.isPlayer) + 1);
+    const standings: RaceStandingsEntry[] = combined.map((r, idx) => ({
       id: r.id,
       name: r.name,
       isPlayer: r.isPlayer,
+      isFriend: r.isFriend,
       position: idx + 1,
       totalTime: r.finished ? r.finishTime : raceTime,
-      bestLap: r.bestLapTime,
+      bestLap: r.bestLap,
       finished: r.finished,
       colorHex: r.colorHex,
     }));
 
-    const dots: MinimapDot[] = cars.map((c) => {
+    const dots: MinimapDot[] = [];
+    for (const c of cars) {
+      if (raceMode === 'versus' && !c.isPlayer && activeRemoteEntries.length > 0) continue;
       const mp = projectToMinimap(c.x, c.z);
-      return { x: mp.x, y: mp.y, color: c.colorHex, isPlayer: c.isPlayer };
-    });
+      dots.push({ x: mp.x, y: mp.y, color: c.colorHex, isPlayer: c.isPlayer });
+    }
+    for (const rem of activeRemoteEntries) {
+      const mp = projectToMinimap(rem.displayX, rem.displayZ);
+      dots.push({ x: mp.x, y: mp.y, color: '#38bdf8', isPlayer: false, isFriend: true });
+    }
 
     const cdDisplay =
       phase === 'playing' && countdownTimer > 0.05
@@ -527,6 +647,8 @@ export function createRaceEngine(
 
     return {
       phase,
+      mapId: activeMapId,
+      raceMode,
       countdown: cdDisplay,
       speedKmh: Math.max(0, Math.round(Math.abs(player.speed) * 3.6)),
       rpm: Math.round(player.rpm),
@@ -538,7 +660,7 @@ export function createRaceEngine(
       drifting: player.drifting,
       wrongWay: player.wrongWay,
       position: playerPos,
-      totalRacers: cars.length,
+      totalRacers: combined.length,
       lap: Math.min(TOTAL_LAPS, player.lap),
       totalLaps: TOTAL_LAPS,
       raceTime,
@@ -549,6 +671,7 @@ export function createRaceEngine(
       muted: audio.isMuted(),
       standings,
       dots,
+      finishSummary,
     };
   }
 
@@ -681,14 +804,59 @@ export function createRaceEngine(
         // Advance player car
         stepCarPhysics(player, playerInput, { track, raceTime, dt });
 
-        // Advance AI rivals
+        // Track airtime jumps & drift seconds for XP style rewards
+        if (player.airborne && !prevAirborne) airCount += 1;
+        prevAirborne = player.airborne;
+        if (player.drifting) driftTime += dt;
+
+        // Advance AI rivals (shown in solo & co-op modes, or versus before a friend joins)
+        const showAi = raceMode !== 'versus' || remoteEntries.size === 0;
         for (let i = 1; i < cars.length; i++) {
+          carRigs[i].root.visible = showAi;
+          if (!showAi) continue;
           const ai = cars[i];
           const aiInput = computeAiInput(ai, cars, track, dt, player.totalProgress);
           stepCarPhysics(ai, aiInput, { track, raceTime, dt, playerProgress: player.totalProgress });
         }
 
-        resolveCarCollisions(cars);
+        if (showAi) {
+          resolveCarCollisions(cars);
+        }
+
+        // Smoothly interpolate live remote friends
+        const lerpAlpha = 1 - Math.exp(-9.0 * dt);
+        remoteEntries.forEach((entry) => {
+          entry.rig.root.visible = raceMode !== 'solo';
+          entry.displayX += (entry.state.x - entry.displayX) * lerpAlpha;
+          entry.displayY += (entry.state.y - entry.displayY) * lerpAlpha;
+          entry.displayZ += (entry.state.z - entry.displayZ) * lerpAlpha;
+          let yawDiff = entry.state.yaw - entry.displayYaw;
+          while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+          while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+          entry.displayYaw += yawDiff * lerpAlpha;
+          entry.wheelSpin += (entry.state.speed / 0.34) * dt;
+          entry.rig.root.position.set(entry.displayX, entry.displayY, entry.displayZ);
+          entry.rig.root.rotation.set(0, entry.displayYaw, 0);
+          for (const wm of entry.rig.wheelMeshes) {
+            wm.rotation.x = -entry.wheelSpin;
+          }
+        });
+
+        // Emit throttled live telemetry to multiplayer room (~5 Hz)
+        if (raceMode !== 'solo' && telemetryCallback && performance.now() - lastTelemetryEmit > 190) {
+          lastTelemetryEmit = performance.now();
+          telemetryCallback({
+            x: player.x,
+            y: player.y,
+            z: player.z,
+            yaw: player.yaw,
+            speed: player.speed,
+            lap: player.lap,
+            progress: player.totalProgress,
+            finished: player.finished,
+            finishTime: player.finishTime,
+          });
+        }
 
         // Emit tire smoke during drifts and golden sparks on guardrail/car impacts
         for (const c of cars) {
@@ -807,14 +975,46 @@ export function createRaceEngine(
 
         // Check race completion
         if (player.finished) {
-          if (bestRecordTime === null || player.finishTime < bestRecordTime) {
+          const isNewRecord = bestRecordTime === null || player.finishTime < bestRecordTime;
+          if (isNewRecord) {
             bestRecordTime = player.finishTime;
-            try {
-              window.localStorage.setItem(BEST_TIME_KEY, String(bestRecordTime));
-            } catch {
-              // ignore storage errors
-            }
+            saveBestRecord(activeMapId, bestRecordTime);
           }
+
+          if (raceMode !== 'solo' && telemetryCallback) {
+            telemetryCallback({
+              x: player.x,
+              y: player.y,
+              z: player.z,
+              yaw: player.yaw,
+              speed: player.speed,
+              lap: player.lap,
+              progress: player.totalProgress,
+              finished: true,
+              finishTime: player.finishTime,
+            });
+          }
+
+          const snapForRank = buildHudSnapshot();
+          const aiEntries = snapForRank.standings.filter((e) => !e.isPlayer && !e.isFriend);
+          const teamEntries = snapForRank.standings.filter((e) => e.isPlayer || e.isFriend);
+          const bestTeamPos = teamEntries.reduce((min, e) => Math.min(min, e.position), 99);
+          const bestAiPos = aiEntries.reduce((min, e) => Math.min(min, e.position), 99);
+          const beatAiTeam = raceMode === 'coop' ? bestTeamPos < bestAiPos : snapForRank.position === 1;
+
+          finishSummary = {
+            mapId: activeMapId,
+            mode: raceMode,
+            position: snapForRank.position,
+            totalRacers: snapForRank.totalRacers,
+            totalTime: player.finishTime,
+            bestLap: player.bestLapTime,
+            isNewRecord,
+            beatAiTeam,
+            airCount,
+            driftTime,
+          };
+
           audio.playFinishFanfare();
           audio.updateContinuous(false, 1200, 0, 0, 0, false);
           setBodyState('gameover');
@@ -856,22 +1056,31 @@ export function createRaceEngine(
   }
 
   // Controls
-  function startRace(skipCountdown = false): void {
+  function startRace(skipCountdown = false, modeOverride?: RaceMode): void {
+    if (modeOverride) raceMode = modeOverride;
     audio.unlock();
     clearInputs();
     (document.activeElement as HTMLElement | null)?.blur?.();
     raceTime = 0;
+    airCount = 0;
+    prevAirborne = false;
+    driftTime = 0;
+    finishSummary = null;
     countdownTimer = skipCountdown ? 0 : 3.2;
     lastBeepStep = 4;
     trauma = 0;
     initGrid();
+    const showAi = raceMode !== 'versus' || remoteEntries.size === 0;
+    for (let i = 1; i < carRigs.length; i++) {
+      carRigs[i].root.visible = showAi;
+    }
     setBodyState('playing');
     snapCameraToGameplay();
     emitHud(true);
   }
 
   function restartRace(): void {
-    startRace(false);
+    startRace(false, raceMode);
   }
 
   function togglePause(): void {
@@ -899,7 +1108,11 @@ export function createRaceEngine(
     audio.updateContinuous(false, 1200, 0, 0, 0, false);
     raceTime = 0;
     countdownTimer = 0;
+    finishSummary = null;
     initGrid();
+    for (let i = 1; i < carRigs.length; i++) {
+      carRigs[i].root.visible = true;
+    }
     setBodyState('title');
     emitHud(true);
   }
@@ -915,6 +1128,101 @@ export function createRaceEngine(
     selectedModel = model;
     rebuildPlayerRig();
     emitHud(true);
+  }
+
+  function setMap(mapId: MapId): void {
+    if (mapId === activeMapId) return;
+    activeMapId = mapId;
+    activeMapSpec = getMapById(mapId);
+
+    // Swap terrain, road, ramps, pads & atmosphere cleanly
+    scene.remove(world.group);
+    world.dispose();
+
+    track = buildTrackData(480, activeMapId);
+    world = buildMountainWorld(track, textures, sky.sunDirection, activeMapSpec.theme);
+    scene.add(world.group);
+
+    sky.applyTheme(activeMapSpec.theme);
+    (scene.fog as THREE.FogExp2).color.setHex(activeMapSpec.theme.fogHex);
+    (scene.fog as THREE.FogExp2).density = activeMapSpec.theme.fogDensity;
+    (scene.background as THREE.Color).setHex(activeMapSpec.theme.fogHex);
+    sunLight.color.setHex(activeMapSpec.theme.sunLightHex);
+    sunLight.intensity = activeMapSpec.theme.sunLightIntensity;
+    hemiLight.color.setHex(activeMapSpec.theme.hemiSkyHex);
+    hemiLight.groundColor.setHex(activeMapSpec.theme.hemiGroundHex);
+    hemiLight.intensity = activeMapSpec.theme.hemiIntensity;
+    rimLight.color.setHex(activeMapSpec.theme.rimHex);
+
+    bestRecordTime = loadBestRecord(activeMapId);
+    rebuildMinimap();
+    initGrid();
+    if (phase === 'title') {
+      const p = cars[0];
+      camera.position.set(p.x - 3.3, p.y + 1.58, p.z + 5.6);
+      camera.lookAt(p.x + 0.6, p.y + 1.35, p.z - 16.0);
+      _camCurrent.copy(camera.position);
+      _lookCurrent.set(p.x + 0.6, p.y + 1.35, p.z - 16.0);
+    } else {
+      snapCameraToGameplay();
+    }
+    emitHud(true);
+  }
+
+  function setRaceMode(mode: RaceMode): void {
+    raceMode = mode;
+    emitHud(true);
+  }
+
+  function setRemoteRacers(racers: RemoteRacerState[]): void {
+    const seen = new Set<string>();
+    for (const r of racers) {
+      seen.add(r.uid);
+      const existingEntry = remoteEntries.get(r.uid);
+      if (existingEntry && existingEntry.modelId === r.modelId) {
+        existingEntry.state = r;
+        if (existingEntry.liveryId !== r.liveryId) {
+          existingEntry.liveryId = r.liveryId;
+          const liv = CAR_LIVERIES.find((l) => l.id === r.liveryId) ?? CAR_LIVERIES[4];
+          existingEntry.rig.setLivery(liv);
+        }
+      } else {
+        if (existingEntry) {
+          scene.remove(existingEntry.rig.root);
+          existingEntry.rig.dispose();
+        }
+        const liv = CAR_LIVERIES.find((l) => l.id === r.liveryId) ?? CAR_LIVERIES[4];
+        const rig = createCarModel(liv, textures.contactShadowMap, false, r.modelId);
+        rig.root.position.set(r.x, r.y, r.z);
+        rig.root.rotation.set(0, r.yaw, 0);
+        scene.add(rig.root);
+        remoteEntries.set(r.uid, {
+          rig,
+          modelId: r.modelId,
+          liveryId: r.liveryId,
+          state: r,
+          displayX: r.x,
+          displayY: r.y,
+          displayZ: r.z,
+          displayYaw: r.yaw,
+          wheelSpin: 0,
+        });
+      }
+    }
+    Array.from(remoteEntries.keys()).forEach((uid) => {
+      if (!seen.has(uid)) {
+        const entry = remoteEntries.get(uid);
+        if (entry) {
+          scene.remove(entry.rig.root);
+          entry.rig.dispose();
+        }
+        remoteEntries.delete(uid);
+      }
+    });
+  }
+
+  function setTelemetryCallback(cb: ((sample: PlayerTelemetrySample) => void) | null): void {
+    telemetryCallback = cb;
   }
 
   function cycleCamera(): void {
@@ -1008,6 +1316,10 @@ export function createRaceEngine(
     returnToTitle,
     setLivery,
     setCarModel,
+    setMap,
+    setRaceMode,
+    setRemoteRacers,
+    setTelemetryCallback,
     cycleCamera,
     toggleMute,
     setTouchInput,
@@ -1032,6 +1344,8 @@ export function createRaceEngine(
       world.dispose();
       textures.dispose();
       carRigs.forEach((r) => r.dispose());
+      remoteEntries.forEach((e) => e.rig.dispose());
+      remoteEntries.clear();
       partGeo.dispose();
       partMat.dispose();
       envRT.dispose();

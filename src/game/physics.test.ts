@@ -108,8 +108,10 @@ test('sortStandings ranks finished cars ahead of unfinished cars', () => {
 
 test('different car models achieve distinct speeds under identical throttle', async () => {
   const { CAR_MODELS } = await import('./types');
-  const hyper = createCarAtGrid(track, 'h', 'Hyper', true, '#d0d7de', 0, 1.0, CAR_MODELS[1]);
-  const rally = createCarAtGrid(track, 'r', 'Rally', true, '#1d4d3e', 0, 1.0, CAR_MODELS[3]);
+  const hyperSpec = CAR_MODELS.find((m) => m.id === 'hyper')!;
+  const rallySpec = CAR_MODELS.find((m) => m.id === 'rally')!;
+  const hyper = createCarAtGrid(track, 'h', 'Hyper', true, '#d0d7de', 0, 1.0, hyperSpec);
+  const rally = createCarAtGrid(track, 'r', 'Rally', true, '#1d4d3e', 0, 1.0, rallySpec);
   // Align along center of straightaway so curves/guardrails do not distort pure speed comparison
   hyper.x = 0;
   rally.x = 0;

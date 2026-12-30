@@ -54,3 +54,18 @@ test('wrapS and signedTrackDelta wrap cleanly around loop seam', () => {
   assert.equal(signedTrackDelta(95, 5, 100), 10);
   assert.equal(signedTrackDelta(5, 95, 100), -10);
 });
+
+test('all four circuit maps build valid closed loops with ramps and nitro pads', async () => {
+  const { TRACK_MAPS } = await import('./types');
+  for (const mapSpec of TRACK_MAPS) {
+    const t = buildTrackData(480, mapSpec.id);
+    assert.equal(t.samples.length, 480);
+    assert.ok(t.length > 1000 && t.length < 2800, `Unexpected length for ${mapSpec.id}: ${t.length}`);
+    assert.ok(t.ramps.length >= 4, `Expected >=4 ramps on ${mapSpec.id}`);
+    assert.ok(t.nitroPads.length >= 5, `Expected >=5 nitro pads on ${mapSpec.id}`);
+    const s0 = sampleTrackAt(t, 0);
+    const sEnd = sampleTrackAt(t, t.length - 0.1);
+    const gap = Math.hypot(s0.pos.x - sEnd.pos.x, s0.pos.y - sEnd.pos.y, s0.pos.z - sEnd.pos.z);
+    assert.ok(gap < 0.6, `Seam gap too large on ${mapSpec.id}: ${gap}`);
+  }
+});

@@ -1,0 +1,156 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public-safe racer profile with XP, level, unlocks, and map best times. No email or PII stored here.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "friendCode": { "type": "string", "minLength": 6, "maxLength": 12, "pattern": "^[A-Z0-9]+$" },
+        "xp": { "type": "number" },
+        "level": { "type": "number" },
+        "wins": { "type": "number" },
+        "racesPlayed": { "type": "number" },
+        "unlockedCars": { "type": "array" },
+        "bestTimes": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "friendCode", "xp", "level", "wins", "racesPlayed", "unlockedCars", "bestTimes", "createdAt", "updatedAt"]
+    },
+    "UserPrivateAccount": {
+      "title": "UserPrivateAccount",
+      "description": "Owner-only private account metadata isolating email PII from public profiles.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "FriendCodeIndex": {
+      "title": "FriendCodeIndex",
+      "description": "Direct lookup mapping from 8-char friend code to public UID and displayName (prevents scraping users collection).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "createdAt"]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "Directional friend request between two registered players.",
+      "type": "object",
+      "properties": {
+        "fromUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fromName": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "toUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "toName": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fromUid", "fromName", "toUid", "toName", "status", "createdAt", "updatedAt"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Bidirectional confirmed friendship between two users.",
+      "type": "object",
+      "properties": {
+        "members": { "type": "array" },
+        "memberNames": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["members", "memberNames", "createdAt"]
+    },
+    "RaceCodeIndex": {
+      "title": "RaceCodeIndex",
+      "description": "Direct lookup mapping from 6-char room invite code to raceId.",
+      "type": "object",
+      "properties": {
+        "raceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "hostUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["raceId", "hostUid", "createdAt"]
+    },
+    "RaceRoom": {
+      "title": "RaceRoom",
+      "description": "Real-time multiplayer race lobby supporting versus and co-op modes (max 4 racers).",
+      "type": "object",
+      "properties": {
+        "hostUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "inviteCode": { "type": "string", "minLength": 6, "maxLength": 8, "pattern": "^[A-Z0-9]+$" },
+        "mapId": { "type": "string", "enum": ["alpenglow-pass", "redrock-canyon", "glacier-ridge", "volcanic-caldera"] },
+        "mode": { "type": "string", "enum": ["versus", "coop"] },
+        "status": { "type": "string", "enum": ["waiting", "countdown", "racing", "finished"] },
+        "memberUids": { "type": "array" },
+        "startTimeMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["hostUid", "inviteCode", "mapId", "mode", "status", "memberUids", "startTimeMs", "createdAt", "updatedAt"]
+    },
+    "RaceRacer": {
+      "title": "RaceRacer",
+      "description": "Live throttled telemetry for a participant inside a multiplayer race room.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "modelId": { "type": "string", "enum": ["gt", "hyper", "muscle", "rally", "gt3"] },
+        "liveryId": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "z": { "type": "number" },
+        "yaw": { "type": "number" },
+        "speed": { "type": "number" },
+        "lap": { "type": "number" },
+        "progress": { "type": "number" },
+        "finished": { "type": "boolean" },
+        "finishTime": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "modelId", "liveryId", "x", "y", "z", "yaw", "speed", "lap", "progress", "finished", "finishTime", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public-safe racer progression profiles."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateAccount" },
+      "description": "Owner-only PII documents isolating user email."
+    },
+    "/friendCodes/{code}": {
+      "schema": { "$ref": "#/entities/FriendCodeIndex" },
+      "description": "Point-lookup index from friend code to userId."
+    },
+    "/friendRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/FriendRequest" },
+      "description": "Pending and resolved friend invitations."
+    },
+    "/friendships/{pairId}": {
+      "schema": { "$ref": "#/entities/Friendship" },
+      "description": "Confirmed bidirectional friendships."
+    },
+    "/raceCodes/{code}": {
+      "schema": { "$ref": "#/entities/RaceCodeIndex" },
+      "description": "Point-lookup index from 6-char room invite code to raceId."
+    },
+    "/races/{raceId}": {
+      "schema": { "$ref": "#/entities/RaceRoom" },
+      "description": "Multiplayer race lobbies."
+    },
+    "/races/{raceId}/racers/{racerId}": {
+      "schema": { "$ref": "#/entities/RaceRacer" },
+      "description": "Live vehicle state for each racer in a room."
+    }
+  }
+}

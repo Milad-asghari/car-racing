@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TrackData, sampleTrackAt } from './track';
 import { ProceduralTextureSet } from './textures';
+import { MapThemePalette, TRACK_MAPS } from './types';
 
 export interface BuiltWorld {
   group: THREE.Group;
@@ -59,6 +60,7 @@ export function buildMountainWorld(
   track: TrackData,
   textures: ProceduralTextureSet,
   sunDirection: THREE.Vector3,
+  theme: MapThemePalette = TRACK_MAPS[0].theme,
 ): BuiltWorld {
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
@@ -70,8 +72,8 @@ export function buildMountainWorld(
 
   const n = track.samples.length;
   const halfW = track.halfWidth;
-  const trackCenterX = -85;
-  const trackCenterZ = 35;
+  const trackCenterX = (track.bounds.minX + track.bounds.maxX) * 0.5;
+  const trackCenterZ = (track.bounds.minZ + track.bounds.maxZ) * 0.5;
 
   // Fast coarse sample table for terrain-to-road distance queries (every 3rd sample = 160 points)
   const coarseSamples: TrackData['samples'] = [];
@@ -176,7 +178,7 @@ export function buildMountainWorld(
 
   const roadMat = reg(
     new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+      color: theme.roadTintHex,
       map: textures.asphaltMap,
       roughnessMap: textures.asphaltRoughness,
       bumpMap: textures.asphaltBump,
@@ -426,10 +428,10 @@ export function buildMountainWorld(
 
   const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(posAttr.count * 3);
-  const cGrass = new THREE.Color(0x1b2718); // deep moody dusk alpine forest floor
-  const cScree = new THREE.Color(0x3f2e28); // rich warm basalt scree
-  const cCliff = new THREE.Color(0x2f2627); // dark dramatic granite cliff
-  const cSnow = new THREE.Color(0xc98b74); // warm alpenglow sunset snow caps
+  const cGrass = new THREE.Color(theme.grassHex);
+  const cScree = new THREE.Color(theme.screeHex);
+  const cCliff = new THREE.Color(theme.cliffHex);
+  const cSnow = new THREE.Color(theme.snowHex);
   const cTmp = new THREE.Color();
 
   for (let i = 0; i < posAttr.count; i++) {
@@ -484,9 +486,11 @@ export function buildMountainWorld(
   lakeGeo.rotateX(-Math.PI / 2);
   const lakeMat = reg(
     new THREE.MeshPhysicalMaterial({
-      color: 0x263242,
-      roughness: 0.14,
-      metalness: 0.85,
+      color: theme.lakeHex,
+      roughness: theme.lakeHex === 0x6b1d0d ? 0.32 : 0.14,
+      metalness: theme.lakeHex === 0x6b1d0d ? 0.25 : 0.85,
+      emissive: theme.lakeHex === 0x6b1d0d ? new THREE.Color(0x99240b) : new THREE.Color(0x000000),
+      emissiveIntensity: theme.lakeHex === 0x6b1d0d ? 0.85 : 0,
       clearcoat: 1.0,
       clearcoatRoughness: 0.12,
       envMapIntensity: 1.4,
@@ -525,10 +529,11 @@ export function buildMountainWorld(
     ringVerts.push(trackCenterX + dx * rInner, -8, trackCenterZ + dz * rInner);
     ringVerts.push(trackCenterX + dx * rPeak, peakH, trackCenterZ + dz * rPeak);
 
-    // Sun-facing distant peaks get deep indigo-violet bases and blazing coral-rose alpenglow crests
     const sunLit = Math.max(0, dirDot * 0.5 + 0.5);
-    cTmp.copy(new THREE.Color(0x281b2a)).lerp(new THREE.Color(0xa64e3d), Math.pow(sunLit, 2.0) * 0.72);
-    ringColors.push(0.14, 0.10, 0.16);
+    const ringBase = new THREE.Color(theme.ringBaseHex);
+    const ringPeak = new THREE.Color(theme.ringPeakHex);
+    cTmp.copy(ringBase).lerp(ringPeak, Math.pow(sunLit, 2.0) * 0.72);
+    ringColors.push(ringBase.r, ringBase.g, ringBase.b);
     ringColors.push(cTmp.r, cTmp.g, cTmp.b);
 
     if (i < ringSegs) {
@@ -608,8 +613,8 @@ export function buildMountainWorld(
     dummy.updateMatrix();
     c3Inst.setMatrixAt(tPlaced, dummy.matrix);
 
-    // Rich dark alpine evergreen hues (silhouetted deeply against blazing sunset sky)
-    treeColor.setHSL(0.37 + (rand() - 0.5) * 0.05, 0.36 + rand() * 0.16, 0.065 + rand() * 0.048);
+    // Map-matched foliage hues (pine evergreens or frosted twilight spruces)
+    treeColor.setHSL(theme.treeHue + (rand() - 0.5) * 0.05, theme.treeSat + rand() * 0.14, theme.treeLight + rand() * 0.048);
     c1Inst.setColorAt(tPlaced, treeColor);
     c2Inst.setColorAt(tPlaced, treeColor);
     treeColor.offsetHSL(0.0, 0.02, 0.018);
@@ -617,10 +622,10 @@ export function buildMountainWorld(
 
     tPlaced++;
   }
-  trunkInst.count = tPlaced;
-  c1Inst.count = tPlaced;
-  c2Inst.count = tPlaced;
-  c3Inst.count = tPlaced;
+  trunkInst.count = theme.showTrees ? tPlaced : 0;
+  c1Inst.count = theme.showTrees ? tPlaced : 0;
+  c2Inst.count = theme.showTrees ? tPlaced : 0;
+  c3Inst.count = theme.showTrees ? tPlaced : 0;
   [trunkInst, c1Inst, c2Inst, c3Inst].forEach((m) => {
     m.instanceMatrix.needsUpdate = true;
     m.computeBoundingSphere();
@@ -628,7 +633,9 @@ export function buildMountainWorld(
   if (c1Inst.instanceColor) c1Inst.instanceColor.needsUpdate = true;
   if (c2Inst.instanceColor) c2Inst.instanceColor.needsUpdate = true;
   if (c3Inst.instanceColor) c3Inst.instanceColor.needsUpdate = true;
-  group.add(trunkInst, c1Inst, c2Inst, c3Inst);
+  if (theme.showTrees) {
+    group.add(trunkInst, c1Inst, c2Inst, c3Inst);
+  }
 
   // ---------------------------------------------------------------------------
   // 8. Instanced Alpine Granite Boulders
@@ -637,7 +644,7 @@ export function buildMountainWorld(
   const rockGeo = reg(new THREE.DodecahedronGeometry(2.2, 0));
   const rockInstMat = reg(
     new THREE.MeshStandardMaterial({
-      color: 0x8f7a72,
+      color: theme.rockTintHex,
       map: textures.rockMap,
       roughness: 0.94,
       envMapIntensity: 0.14,
@@ -745,7 +752,7 @@ export function buildMountainWorld(
   const lampBulbMat = reg(
     new THREE.MeshStandardMaterial({
       color: 0xffe0a6,
-      emissive: new THREE.Color(0xffb552),
+      emissive: new THREE.Color(theme.lampEmissiveHex),
       emissiveIntensity: 2.0,
       roughness: 0.2,
     }),
@@ -1044,7 +1051,7 @@ export function buildMountainWorld(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: nitroPadTex,
-      emissive: new THREE.Color(0x0ea5e9),
+      emissive: new THREE.Color(theme.padEmissiveHex),
       emissiveMap: nitroPadTex,
       emissiveIntensity: 1.9,
       roughness: 0.25,
