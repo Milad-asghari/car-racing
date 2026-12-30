@@ -16,12 +16,31 @@ export interface TrackSample {
   halfWidth: number;
 }
 
+export interface RampSpec {
+  id: number;
+  s: number; // arc-length center of ramp along track
+  lateral: number; // lateral offset from road center
+  length: number; // ramp longitudinal length (m)
+  width: number; // ramp width (m)
+  height: number; // lip height above tarmac (m)
+}
+
+export interface NitroPadSpec {
+  id: number;
+  s: number; // arc-length center of pad along track
+  lateral: number; // lateral offset from road center
+  length: number; // pad longitudinal length (m)
+  width: number; // pad width (m)
+}
+
 export interface TrackData {
   samples: TrackSample[];
   length: number;
   halfWidth: number;
   controlPoints: Vec3[];
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  ramps: RampSpec[];
+  nitroPads: NitroPadSpec[];
 }
 
 export const ROAD_HALF_WIDTH = 6.8; // 13.6m wide mountain pass highway (plenty of room for 2-wide racing + drifting)
@@ -213,12 +232,47 @@ export function buildTrackData(sampleCount = 480): TrackData {
     });
   }
 
+  // Strategic launch ramps placed on straight/fast sections (first ramp clearly visible right past start gantry!)
+  const rampDefs: Array<{ t: number; lateral: number; length: number; width: number; height: number }> = [
+    { t: 0.046, lateral: 2.35, length: 11.5, width: 4.8, height: 1.65 },
+    { t: 0.28, lateral: -1.4, length: 12.0, width: 5.0, height: 1.85 },
+    { t: 0.62, lateral: 1.6, length: 11.5, width: 4.8, height: 1.75 },
+    { t: 0.8, lateral: -1.2, length: 12.0, width: 5.0, height: 1.9 },
+  ];
+  const ramps: RampSpec[] = rampDefs.map((d, id) => ({
+    id,
+    s: d.t * totalLen,
+    lateral: d.lateral,
+    length: d.length,
+    width: d.width,
+    height: d.height,
+  }));
+
+  // Glowing nitro boost pads flush on tarmac (first pad clearly visible right past the checkered finish line!)
+  const padDefs: Array<{ t: number; lateral: number; length: number; width: number }> = [
+    { t: 0.022, lateral: -2.15, length: 9.0, width: 4.2 },
+    { t: 0.22, lateral: 0.0, length: 10.0, width: 4.4 },
+    { t: 0.42, lateral: 0.0, length: 10.0, width: 4.6 },
+    { t: 0.58, lateral: -1.6, length: 9.5, width: 4.4 },
+    { t: 0.76, lateral: 1.4, length: 10.0, width: 4.4 },
+    { t: 0.9, lateral: 0.0, length: 10.0, width: 4.6 },
+  ];
+  const nitroPads: NitroPadSpec[] = padDefs.map((d, id) => ({
+    id,
+    s: d.t * totalLen,
+    lateral: d.lateral,
+    length: d.length,
+    width: d.width,
+  }));
+
   return {
     samples,
     length: totalLen,
     halfWidth: ROAD_HALF_WIDTH,
     controlPoints: CONTROL_POINTS,
     bounds: { minX, maxX, minZ, maxZ },
+    ramps,
+    nitroPads,
   };
 }
 

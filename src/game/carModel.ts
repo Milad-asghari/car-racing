@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CarLivery } from './types';
+import { CarArchetype, CarLivery } from './types';
 
 export interface CarMeshRig {
   root: THREE.Group;
@@ -186,6 +186,7 @@ export function createCarModel(
   livery: CarLivery,
   contactShadowMap: THREE.Texture,
   isPlayer: boolean,
+  archetype: CarArchetype = 'gt',
 ): CarMeshRig {
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
@@ -300,25 +301,62 @@ export function createCarModel(
 
   const brakeMaterials = [tailLightMat];
 
-  // 1. Primary sculpted smooth GT body shell (wide flared fenders cleanly wrapping wheels, muscular rear haunches)
-  const bodyStations: BodyStation[] = [
-    { z: -2.28, yBot: 0.25, yBelt: 0.45, yTop: 0.49, halfWBot: 0.88, halfWMid: 0.96, halfWTop: 0.82, crown: 0.02 },
-    { z: -2.02, yBot: 0.21, yBelt: 0.62, yTop: 0.67, halfWBot: 0.96, halfWMid: 1.06, halfWTop: 0.92, crown: 0.03 },
-    { z: -1.42, yBot: 0.22, yBelt: 0.79, yTop: 0.81, halfWBot: 0.98, halfWMid: 1.12, halfWTop: 0.96, crown: 0.035 }, // wide front fenders covering tires
-    { z: -0.78, yBot: 0.20, yBelt: 0.82, yTop: 0.84, halfWBot: 0.94, halfWMid: 1.04, halfWTop: 0.92, crown: 0.04 }, // sculpted waist
-    { z: 0.05, yBot: 0.20, yBelt: 0.84, yTop: 0.86, halfWBot: 0.94, halfWMid: 1.03, halfWTop: 0.90, crown: 0.03 },
-    { z: 0.82, yBot: 0.20, yBelt: 0.87, yTop: 0.89, halfWBot: 0.98, halfWMid: 1.10, halfWTop: 0.95, crown: 0.03 },
-    { z: 1.38, yBot: 0.22, yBelt: 0.91, yTop: 0.92, halfWBot: 1.02, halfWMid: 1.16, halfWTop: 0.99, crown: 0.025 }, // wide muscular rear haunches
-    { z: 1.98, yBot: 0.24, yBelt: 0.87, yTop: 0.89, halfWBot: 0.99, halfWMid: 1.11, halfWTop: 0.96, crown: 0.02 },
-    { z: 2.26, yBot: 0.28, yBelt: 0.82, yTop: 0.84, halfWBot: 0.94, halfWMid: 1.05, halfWTop: 0.92, crown: 0.015 },
-  ];
+  // 1. Primary sculpted smooth body shell tailored per archetype
+  const bodyStations: BodyStation[] =
+    archetype === 'hyper'
+      ? [
+          { z: -2.36, yBot: 0.22, yBelt: 0.39, yTop: 0.42, halfWBot: 0.90, halfWMid: 0.98, halfWTop: 0.80, crown: 0.015 },
+          { z: -2.04, yBot: 0.19, yBelt: 0.54, yTop: 0.58, halfWBot: 0.98, halfWMid: 1.09, halfWTop: 0.91, crown: 0.02 },
+          { z: -1.42, yBot: 0.19, yBelt: 0.72, yTop: 0.73, halfWBot: 1.02, halfWMid: 1.15, halfWTop: 0.97, crown: 0.025 },
+          { z: -0.75, yBot: 0.18, yBelt: 0.74, yTop: 0.76, halfWBot: 0.92, halfWMid: 1.03, halfWTop: 0.88, crown: 0.025 },
+          { z: 0.10, yBot: 0.18, yBelt: 0.77, yTop: 0.79, halfWBot: 0.95, halfWMid: 1.07, halfWTop: 0.90, crown: 0.025 },
+          { z: 0.88, yBot: 0.18, yBelt: 0.84, yTop: 0.86, halfWBot: 1.04, halfWMid: 1.18, halfWTop: 1.00, crown: 0.02 },
+          { z: 1.42, yBot: 0.20, yBelt: 0.88, yTop: 0.89, halfWBot: 1.08, halfWMid: 1.22, halfWTop: 1.02, crown: 0.02 },
+          { z: 2.02, yBot: 0.22, yBelt: 0.82, yTop: 0.84, halfWBot: 1.04, halfWMid: 1.16, halfWTop: 0.98, crown: 0.015 },
+          { z: 2.34, yBot: 0.26, yBelt: 0.74, yTop: 0.76, halfWBot: 0.98, halfWMid: 1.08, halfWTop: 0.93, crown: 0.01 },
+        ]
+      : archetype === 'muscle'
+        ? [
+            { z: -2.30, yBot: 0.25, yBelt: 0.56, yTop: 0.60, halfWBot: 0.94, halfWMid: 1.02, halfWTop: 0.92, crown: 0.02 },
+            { z: -2.02, yBot: 0.22, yBelt: 0.72, yTop: 0.78, halfWBot: 1.00, halfWMid: 1.09, halfWTop: 0.98, crown: 0.03 },
+            { z: -1.40, yBot: 0.22, yBelt: 0.84, yTop: 0.88, halfWBot: 1.02, halfWMid: 1.14, halfWTop: 1.02, crown: 0.04 },
+            { z: -0.72, yBot: 0.21, yBelt: 0.86, yTop: 0.90, halfWBot: 0.99, halfWMid: 1.10, halfWTop: 0.99, crown: 0.045 },
+            { z: 0.08, yBot: 0.21, yBelt: 0.88, yTop: 0.91, halfWBot: 0.99, halfWMid: 1.10, halfWTop: 0.98, crown: 0.03 },
+            { z: 0.88, yBot: 0.21, yBelt: 0.92, yTop: 0.94, halfWBot: 1.04, halfWMid: 1.16, halfWTop: 1.03, crown: 0.025 },
+            { z: 1.44, yBot: 0.23, yBelt: 0.95, yTop: 0.96, halfWBot: 1.06, halfWMid: 1.19, halfWTop: 1.05, crown: 0.02 },
+            { z: 2.02, yBot: 0.25, yBelt: 0.91, yTop: 0.93, halfWBot: 1.03, halfWMid: 1.14, halfWTop: 1.01, crown: 0.02 },
+            { z: 2.30, yBot: 0.28, yBelt: 0.86, yTop: 0.88, halfWBot: 0.98, halfWMid: 1.08, halfWTop: 0.96, crown: 0.015 },
+          ]
+        : archetype === 'rally'
+          ? [
+              { z: -2.06, yBot: 0.26, yBelt: 0.54, yTop: 0.59, halfWBot: 0.90, halfWMid: 0.98, halfWTop: 0.88, crown: 0.025 },
+              { z: -1.80, yBot: 0.24, yBelt: 0.72, yTop: 0.76, halfWBot: 0.98, halfWMid: 1.08, halfWTop: 0.96, crown: 0.03 },
+              { z: -1.28, yBot: 0.24, yBelt: 0.84, yTop: 0.87, halfWBot: 1.00, halfWMid: 1.12, halfWTop: 0.98, crown: 0.035 },
+              { z: -0.62, yBot: 0.23, yBelt: 0.86, yTop: 0.89, halfWBot: 0.96, halfWMid: 1.06, halfWTop: 0.95, crown: 0.03 },
+              { z: 0.14, yBot: 0.23, yBelt: 0.88, yTop: 0.91, halfWBot: 0.96, halfWMid: 1.06, halfWTop: 0.95, crown: 0.03 },
+              { z: 0.86, yBot: 0.23, yBelt: 0.90, yTop: 0.93, halfWBot: 1.00, halfWMid: 1.11, halfWTop: 0.99, crown: 0.03 },
+              { z: 1.36, yBot: 0.25, yBelt: 0.92, yTop: 0.95, halfWBot: 1.02, halfWMid: 1.14, halfWTop: 1.00, crown: 0.025 },
+              { z: 1.82, yBot: 0.27, yBelt: 0.90, yTop: 0.93, halfWBot: 0.97, halfWMid: 1.08, halfWTop: 0.95, crown: 0.02 },
+              { z: 2.02, yBot: 0.30, yBelt: 0.86, yTop: 0.89, halfWBot: 0.92, halfWMid: 1.02, halfWTop: 0.90, crown: 0.015 },
+            ]
+          : [
+              { z: -2.28, yBot: 0.25, yBelt: 0.45, yTop: 0.49, halfWBot: 0.88, halfWMid: 0.96, halfWTop: 0.82, crown: 0.02 },
+              { z: -2.02, yBot: 0.21, yBelt: 0.62, yTop: 0.67, halfWBot: 0.96, halfWMid: 1.06, halfWTop: 0.92, crown: 0.03 },
+              { z: -1.42, yBot: 0.22, yBelt: 0.79, yTop: 0.81, halfWBot: 0.98, halfWMid: 1.12, halfWTop: 0.96, crown: 0.035 },
+              { z: -0.78, yBot: 0.20, yBelt: 0.82, yTop: 0.84, halfWBot: 0.94, halfWMid: 1.04, halfWTop: 0.92, crown: 0.04 },
+              { z: 0.05, yBot: 0.20, yBelt: 0.84, yTop: 0.86, halfWBot: 0.94, halfWMid: 1.03, halfWTop: 0.90, crown: 0.03 },
+              { z: 0.82, yBot: 0.20, yBelt: 0.87, yTop: 0.89, halfWBot: 0.98, halfWMid: 1.10, halfWTop: 0.95, crown: 0.03 },
+              { z: 1.38, yBot: 0.22, yBelt: 0.91, yTop: 0.92, halfWBot: 1.02, halfWMid: 1.16, halfWTop: 0.99, crown: 0.025 },
+              { z: 1.98, yBot: 0.24, yBelt: 0.87, yTop: 0.89, halfWBot: 0.99, halfWMid: 1.11, halfWTop: 0.96, crown: 0.02 },
+              { z: 2.26, yBot: 0.28, yBelt: 0.82, yTop: 0.84, halfWBot: 0.94, halfWMid: 1.05, halfWTop: 0.92, crown: 0.015 },
+            ];
 
   const mainBodyGeo = track(
     buildSmoothBodyGeometry(bodyStations, 32, 24, {
-      sidePower: 0.34,
-      upperPower: 0.44,
-      frontTaper: 0.92,
-      rearTaper: 0.96,
+      sidePower: archetype === 'rally' ? 0.28 : 0.34,
+      upperPower: archetype === 'muscle' ? 0.36 : 0.44,
+      frontTaper: archetype === 'hyper' ? 0.90 : 0.93,
+      rearTaper: archetype === 'rally' ? 0.98 : 0.96,
     }),
   );
   const mainBody = new THREE.Mesh(mainBodyGeo, paintMat);
@@ -326,18 +364,35 @@ export function createCarModel(
   mainBody.receiveShadow = true;
   bodyGroup.add(mainBody);
 
-  // 2. Smoothly lofted fastback cabin greenhouse (flush tinted wraparound glass dome)
-  const canopyStations: BodyStation[] = [
-    { z: -0.92, yBot: 0.78, yBelt: 0.80, yTop: 0.82, halfWBot: 0.74, halfWMid: 0.76, halfWTop: 0.68, crown: 0.01 },
-    { z: -0.32, yBot: 0.80, yBelt: 1.04, yTop: 1.17, halfWBot: 0.80, halfWMid: 0.76, halfWTop: 0.62, crown: 0.04 }, // raked windshield
-    { z: 0.28, yBot: 0.82, yBelt: 1.08, yTop: 1.24, halfWBot: 0.81, halfWMid: 0.77, halfWTop: 0.61, crown: 0.05 }, // curved roof peak
-    { z: 0.98, yBot: 0.84, yBelt: 1.02, yTop: 1.14, halfWBot: 0.79, halfWMid: 0.75, halfWTop: 0.60, crown: 0.04 }, // sweeping fastback
-    { z: 1.66, yBot: 0.85, yBelt: 0.89, yTop: 0.93, halfWBot: 0.73, halfWMid: 0.70, halfWTop: 0.58, crown: 0.02 },
-  ];
+  // 2. Smoothly lofted fastback / hyper / rally cabin greenhouse
+  const canopyStations: BodyStation[] =
+    archetype === 'hyper'
+      ? [
+          { z: -1.10, yBot: 0.72, yBelt: 0.74, yTop: 0.76, halfWBot: 0.72, halfWMid: 0.74, halfWTop: 0.64, crown: 0.01 },
+          { z: -0.45, yBot: 0.74, yBelt: 0.99, yTop: 1.09, halfWBot: 0.78, halfWMid: 0.74, halfWTop: 0.58, crown: 0.035 },
+          { z: 0.16, yBot: 0.76, yBelt: 1.04, yTop: 1.15, halfWBot: 0.79, halfWMid: 0.74, halfWTop: 0.56, crown: 0.045 },
+          { z: 0.92, yBot: 0.80, yBelt: 0.98, yTop: 1.08, halfWBot: 0.76, halfWMid: 0.72, halfWTop: 0.54, crown: 0.035 },
+          { z: 1.72, yBot: 0.83, yBelt: 0.87, yTop: 0.90, halfWBot: 0.68, halfWMid: 0.65, halfWTop: 0.50, crown: 0.02 },
+        ]
+      : archetype === 'rally'
+        ? [
+            { z: -0.86, yBot: 0.84, yBelt: 0.87, yTop: 0.90, halfWBot: 0.82, halfWMid: 0.82, halfWTop: 0.74, crown: 0.015 },
+            { z: -0.34, yBot: 0.86, yBelt: 1.24, yTop: 1.36, halfWBot: 0.86, halfWMid: 0.83, halfWTop: 0.70, crown: 0.035 },
+            { z: 0.42, yBot: 0.88, yBelt: 1.28, yTop: 1.40, halfWBot: 0.86, halfWMid: 0.83, halfWTop: 0.70, crown: 0.035 },
+            { z: 1.24, yBot: 0.88, yBelt: 1.26, yTop: 1.37, halfWBot: 0.84, halfWMid: 0.81, halfWTop: 0.68, crown: 0.03 },
+            { z: 1.78, yBot: 0.88, yBelt: 0.95, yTop: 1.00, halfWBot: 0.78, halfWMid: 0.76, halfWTop: 0.66, crown: 0.02 },
+          ]
+        : [
+            { z: -0.92, yBot: 0.78, yBelt: 0.80, yTop: 0.82, halfWBot: 0.74, halfWMid: 0.76, halfWTop: 0.68, crown: 0.01 },
+            { z: -0.32, yBot: 0.80, yBelt: 1.04, yTop: 1.17, halfWBot: 0.80, halfWMid: 0.76, halfWTop: 0.62, crown: 0.04 },
+            { z: 0.28, yBot: 0.82, yBelt: 1.08, yTop: 1.24, halfWBot: 0.81, halfWMid: 0.77, halfWTop: 0.61, crown: 0.05 },
+            { z: 0.98, yBot: 0.84, yBelt: 1.02, yTop: 1.14, halfWBot: 0.79, halfWMid: 0.75, halfWTop: 0.60, crown: 0.04 },
+            { z: 1.66, yBot: 0.85, yBelt: 0.89, yTop: 0.93, halfWBot: 0.73, halfWMid: 0.70, halfWTop: 0.58, crown: 0.02 },
+          ];
   const canopyGeo = track(
     buildSmoothBodyGeometry(canopyStations, 22, 20, {
-      sidePower: 0.66,
-      upperPower: 0.68,
+      sidePower: archetype === 'rally' ? 0.5 : 0.66,
+      upperPower: archetype === 'rally' ? 0.52 : 0.68,
       frontTaper: 0.9,
       rearTaper: 0.88,
     }),
@@ -346,11 +401,24 @@ export function createCarModel(
   bodyGroup.add(canopyMesh);
 
   // Painted curved roof shell floating flush over the glass canopy top
-  const roofStations: BodyStation[] = [
-    { z: -0.22, yBot: 1.13, yBelt: 1.19, yTop: 1.22, halfWBot: 0.58, halfWMid: 0.60, halfWTop: 0.52, crown: 0.03 },
-    { z: 0.28, yBot: 1.17, yBelt: 1.24, yTop: 1.27, halfWBot: 0.61, halfWMid: 0.63, halfWTop: 0.54, crown: 0.035 },
-    { z: 0.78, yBot: 1.12, yBelt: 1.19, yTop: 1.22, halfWBot: 0.58, halfWMid: 0.60, halfWTop: 0.51, crown: 0.025 },
-  ];
+  const roofStations: BodyStation[] =
+    archetype === 'hyper'
+      ? [
+          { z: -0.28, yBot: 1.05, yBelt: 1.10, yTop: 1.13, halfWBot: 0.54, halfWMid: 0.56, halfWTop: 0.48, crown: 0.03 },
+          { z: 0.22, yBot: 1.09, yBelt: 1.14, yTop: 1.17, halfWBot: 0.56, halfWMid: 0.58, halfWTop: 0.50, crown: 0.03 },
+          { z: 0.68, yBot: 1.04, yBelt: 1.10, yTop: 1.13, halfWBot: 0.53, halfWMid: 0.55, halfWTop: 0.47, crown: 0.025 },
+        ]
+      : archetype === 'rally'
+        ? [
+            { z: -0.26, yBot: 1.31, yBelt: 1.36, yTop: 1.40, halfWBot: 0.68, halfWMid: 0.70, halfWTop: 0.62, crown: 0.02 },
+            { z: 0.44, yBot: 1.34, yBelt: 1.39, yTop: 1.43, halfWBot: 0.70, halfWMid: 0.72, halfWTop: 0.64, crown: 0.025 },
+            { z: 1.20, yBot: 1.31, yBelt: 1.36, yTop: 1.40, halfWBot: 0.68, halfWMid: 0.70, halfWTop: 0.62, crown: 0.02 },
+          ]
+        : [
+            { z: -0.22, yBot: 1.13, yBelt: 1.19, yTop: 1.22, halfWBot: 0.58, halfWMid: 0.60, halfWTop: 0.52, crown: 0.03 },
+            { z: 0.28, yBot: 1.17, yBelt: 1.24, yTop: 1.27, halfWBot: 0.61, halfWMid: 0.63, halfWTop: 0.54, crown: 0.035 },
+            { z: 0.78, yBot: 1.12, yBelt: 1.19, yTop: 1.22, halfWBot: 0.58, halfWMid: 0.60, halfWTop: 0.51, crown: 0.025 },
+          ];
   const roofGeo = track(
     buildSmoothBodyGeometry(roofStations, 12, 16, {
       sidePower: 0.58,
@@ -363,12 +431,64 @@ export function createCarModel(
   roofMesh.castShadow = true;
   bodyGroup.add(roofMesh);
 
-  // Subtle curved hood center racing accent stripe
-  const stripeGeo = track(new THREE.BoxGeometry(0.18, 0.015, 1.18));
-  const stripe = new THREE.Mesh(stripeGeo, accentMat);
-  stripe.position.set(0, 0.79, -1.42);
-  stripe.rotation.x = 0.145;
-  bodyGroup.add(stripe);
+  // Archetype-distinctive hood, roof & body signature details
+  if (archetype === 'muscle') {
+    // Raised V8 power-dome hood bulge + twin racing stripes
+    const domeGeo = track(new THREE.BoxGeometry(0.62, 0.08, 1.05));
+    const dome = new THREE.Mesh(domeGeo, carbonMat);
+    dome.position.set(0, 0.90, -1.42);
+    dome.rotation.x = 0.09;
+    bodyGroup.add(dome);
+    const twinGeo = track(new THREE.BoxGeometry(0.14, 0.016, 1.24));
+    for (const sx of [-0.22, 0.22]) {
+      const st = new THREE.Mesh(twinGeo, accentMat);
+      st.position.set(sx, 0.89, -1.40);
+      st.rotation.x = 0.09;
+      bodyGroup.add(st);
+    }
+  } else if (archetype === 'hyper') {
+    // Le Mans dorsal shark fin + roof snorkel intake scoop
+    const finGeo = track(new THREE.BoxGeometry(0.05, 0.24, 1.15));
+    const fin = new THREE.Mesh(finGeo, carbonMat);
+    fin.position.set(0, 1.04, 1.25);
+    fin.rotation.x = -0.14;
+    bodyGroup.add(fin);
+
+    const scoopGeo = track(new THREE.BoxGeometry(0.32, 0.14, 0.54));
+    const scoop = new THREE.Mesh(scoopGeo, carbonMat);
+    scoop.position.set(0, 1.20, 0.20);
+    bodyGroup.add(scoop);
+
+    const stripeGeo = track(new THREE.BoxGeometry(0.14, 0.015, 1.22));
+    const stripe = new THREE.Mesh(stripeGeo, accentMat);
+    stripe.position.set(0, 0.72, -1.46);
+    stripe.rotation.x = 0.16;
+    bodyGroup.add(stripe);
+  } else if (archetype === 'rally') {
+    // Rally roof air intake vent + quad amber/white auxiliary rally fog pod bar!
+    const roofVent = new THREE.Mesh(track(new THREE.BoxGeometry(0.38, 0.10, 0.42)), carbonMat);
+    roofVent.position.set(0, 1.44, 0.14);
+    bodyGroup.add(roofVent);
+
+    const podBar = new THREE.Mesh(track(new THREE.BoxGeometry(0.92, 0.12, 0.16)), carbonMat);
+    podBar.position.set(0, 0.68, -1.96);
+    bodyGroup.add(podBar);
+
+    const fogGeo = track(new THREE.CylinderGeometry(0.072, 0.072, 0.08, 14));
+    fogGeo.rotateX(Math.PI / 2);
+    for (const fx of [-0.34, -0.12, 0.12, 0.34]) {
+      const pod = new THREE.Mesh(fogGeo, headlightMat);
+      pod.position.set(fx, 0.68, -2.02);
+      bodyGroup.add(pod);
+    }
+  } else {
+    // Classic GT single hood accent stripe
+    const stripeGeo = track(new THREE.BoxGeometry(0.18, 0.015, 1.18));
+    const stripe = new THREE.Mesh(stripeGeo, accentMat);
+    stripe.position.set(0, 0.79, -1.42);
+    stripe.rotation.x = 0.145;
+    bodyGroup.add(stripe);
+  }
 
   // 3. Smooth Carbon-Fiber Aerodynamic Front Splitter, Side Skirts & Rear Diffuser
   const splitterShape = new THREE.Shape();
@@ -382,11 +502,11 @@ export function createCarModel(
   );
   splitterGeo.rotateX(Math.PI / 2);
   const splitter = new THREE.Mesh(splitterGeo, carbonMat);
-  splitter.position.set(0, 0.22, -2.06);
+  splitter.position.set(0, archetype === 'hyper' ? 0.19 : 0.22, archetype === 'rally' ? -1.86 : -2.06);
   bodyGroup.add(splitter);
 
   // Side aerodynamic rocker blades
-  const skirtGeo = track(new THREE.BoxGeometry(0.14, 0.055, 2.04));
+  const skirtGeo = track(new THREE.BoxGeometry(0.14, 0.055, archetype === 'rally' ? 1.82 : 2.04));
   for (const side of [-1, 1]) {
     const skirt = new THREE.Mesh(skirtGeo, carbonMat);
     skirt.position.set(side * 0.94, 0.20, 0.02);
@@ -396,54 +516,90 @@ export function createCarModel(
   // Sculpted front intake opening flush in closed nose cap
   const intakeGeo = track(new THREE.BoxGeometry(1.18, 0.17, 0.08));
   const intake = new THREE.Mesh(intakeGeo, carbonMat);
-  intake.position.set(0, 0.34, -2.27);
+  intake.position.set(0, 0.34, archetype === 'rally' ? -2.05 : -2.27);
   bodyGroup.add(intake);
 
-  // 4. Curved Airfoil GT Rear Wing Spoiler + Swan-Neck Uprights
-  const foil = new THREE.Shape();
-  foil.moveTo(-0.16, 0.01);
-  foil.quadraticCurveTo(-0.02, 0.045, 0.16, 0.018);
-  foil.quadraticCurveTo(0.02, -0.008, -0.16, 0.01);
-  const wingGeo = track(
-    new THREE.ExtrudeGeometry(foil, {
-      depth: 1.98,
-      bevelEnabled: true,
-      bevelThickness: 0.012,
-      bevelSize: 0.008,
-      bevelSegments: 2,
-    }),
-  );
-  wingGeo.translate(0, 0, -0.99);
-  wingGeo.rotateY(Math.PI / 2);
-  const wingBlade = new THREE.Mesh(wingGeo, carbonMat);
-  wingBlade.position.set(0, 1.13, 2.02);
-  wingBlade.rotation.x = 0.14;
-  wingBlade.castShadow = true;
-  bodyGroup.add(wingBlade);
+  // 4. Archetype-specific Rear Wing / Spoiler
+  if (archetype === 'muscle') {
+    // Sleek aggressive wide ducktail lip spoiler
+    const lipGeo = track(new THREE.BoxGeometry(1.88, 0.16, 0.24));
+    const lip = new THREE.Mesh(lipGeo, carbonMat);
+    lip.position.set(0, 0.96, 2.22);
+    lip.rotation.x = 0.42;
+    lip.castShadow = true;
+    bodyGroup.add(lip);
+  } else if (archetype === 'rally') {
+    // Sleek WRC dual-plane tarmac rally wing hugging the hatch roofline
+    const topWing = new THREE.Mesh(track(new THREE.BoxGeometry(1.68, 0.055, 0.30)), paintMat);
+    topWing.position.set(0, 1.38, 1.66);
+    topWing.rotation.x = 0.12;
+    topWing.castShadow = true;
+    bodyGroup.add(topWing);
 
-  const endPlateGeo = track(new THREE.BoxGeometry(0.032, 0.16, 0.38));
-  const uprightGeo = track(new THREE.BoxGeometry(0.04, 0.32, 0.18));
-  for (const side of [-1, 1]) {
-    const ep = new THREE.Mesh(endPlateGeo, paintMat);
-    ep.position.set(side * 1.0, 1.12, 2.02);
-    bodyGroup.add(ep);
+    const lowerWing = new THREE.Mesh(track(new THREE.BoxGeometry(1.64, 0.045, 0.20)), carbonMat);
+    lowerWing.position.set(0, 1.18, 1.70);
+    bodyGroup.add(lowerWing);
 
-    const up = new THREE.Mesh(uprightGeo, carbonMat);
-    up.position.set(side * 0.46, 0.96, 1.96);
-    up.rotation.x = -0.2;
-    bodyGroup.add(up);
+    const sidePlateGeo = track(new THREE.BoxGeometry(0.036, 0.42, 0.32));
+    for (const side of [-1, 1]) {
+      const sp = new THREE.Mesh(sidePlateGeo, carbonMat);
+      sp.position.set(side * 0.84, 1.20, 1.66);
+      bodyGroup.add(sp);
+    }
+  } else {
+    // Curved Airfoil GT / Hyper Rear Wing Spoiler + Swan-Neck Uprights
+    const wingW = archetype === 'hyper' ? 2.18 : 1.98;
+    const wingY = archetype === 'hyper' ? 1.18 : 1.13;
+    const wingZ = archetype === 'hyper' ? 2.16 : 2.02;
+    const foil = new THREE.Shape();
+    foil.moveTo(-0.16, 0.01);
+    foil.quadraticCurveTo(-0.02, 0.045, 0.16, 0.018);
+    foil.quadraticCurveTo(0.02, -0.008, -0.16, 0.01);
+    const wingGeo = track(
+      new THREE.ExtrudeGeometry(foil, {
+        depth: wingW,
+        bevelEnabled: true,
+        bevelThickness: 0.012,
+        bevelSize: 0.008,
+        bevelSegments: 2,
+      }),
+    );
+    wingGeo.translate(0, 0, -wingW * 0.5);
+    wingGeo.rotateY(Math.PI / 2);
+    const wingBlade = new THREE.Mesh(wingGeo, carbonMat);
+    wingBlade.position.set(0, wingY, wingZ);
+    wingBlade.rotation.x = archetype === 'hyper' ? 0.18 : 0.14;
+    wingBlade.castShadow = true;
+    bodyGroup.add(wingBlade);
+
+    const endPlateGeo = track(new THREE.BoxGeometry(0.036, archetype === 'hyper' ? 0.24 : 0.16, 0.42));
+    const uprightGeo = track(new THREE.BoxGeometry(0.04, 0.36, 0.18));
+    for (const side of [-1, 1]) {
+      const ep = new THREE.Mesh(endPlateGeo, paintMat);
+      ep.position.set(side * (wingW * 0.5 + 0.01), wingY - 0.01, wingZ);
+      bodyGroup.add(ep);
+
+      const up = new THREE.Mesh(uprightGeo, carbonMat);
+      up.position.set(side * 0.46, wingY - 0.18, wingZ - 0.06);
+      up.rotation.x = -0.2;
+      bodyGroup.add(up);
+    }
   }
 
-  // 5. Rear Diffuser + Quad Titanium Exhaust Pipes (smooth hollow-look lathe)
-  const diffuserGeo = track(new THREE.BoxGeometry(1.64, 0.22, 0.28));
+  const rearZ = archetype === 'hyper' ? 2.34 : archetype === 'muscle' ? 2.30 : archetype === 'rally' ? 2.02 : 2.26;
+  const frontZ = archetype === 'hyper' ? -2.36 : archetype === 'muscle' ? -2.30 : archetype === 'rally' ? -2.06 : -2.28;
+  const tailY = archetype === 'hyper' ? 0.62 : archetype === 'muscle' ? 0.72 : archetype === 'rally' ? 0.73 : 0.68;
+
+  // 5. Rear Diffuser + Titanium Exhaust Pipes
+  const diffuserGeo = track(new THREE.BoxGeometry(archetype === 'hyper' ? 1.72 : 1.64, 0.22, 0.28));
   const diffuser = new THREE.Mesh(diffuserGeo, carbonMat);
-  diffuser.position.set(0, 0.33, 2.13);
+  diffuser.position.set(0, 0.33, rearZ - 0.13);
   bodyGroup.add(diffuser);
 
   const finGeo = track(new THREE.BoxGeometry(0.025, 0.18, 0.22));
   for (const fx of [-0.54, -0.22, 0.22, 0.54]) {
     const fin = new THREE.Mesh(finGeo, carbonMat);
-    fin.position.set(fx, 0.30, 2.22);
+    fin.position.set(fx, 0.30, rearZ - 0.04);
     bodyGroup.add(fin);
   }
 
@@ -454,30 +610,32 @@ export function createCarModel(
   const exhaustInnerMat = track(new THREE.MeshBasicMaterial({ color: 0x050506 }));
 
   const exhaustFlames: THREE.Mesh[] = [];
-  const flameGeo = track(new THREE.ConeGeometry(0.06, 0.65, 12));
+  const flameGeo = track(new THREE.ConeGeometry(0.065, 0.78, 12));
   flameGeo.rotateX(Math.PI / 2);
   const flameMat = track(
     new THREE.MeshBasicMaterial({
       color: 0x5cd6ff,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     }),
   );
 
-  for (const ex of [-0.42, -0.30, 0.30, 0.42]) {
+  const pipeXs = archetype === 'hyper' ? [-0.14, 0.0, 0.14] : archetype === 'rally' ? [-0.46, 0.46] : [-0.42, -0.30, 0.30, 0.42];
+  for (const ex of pipeXs) {
     const pipe = new THREE.Mesh(pipeGeo, exhaustMat);
-    pipe.position.set(ex, 0.33, 2.24);
+    pipe.position.set(ex, 0.33, rearZ - 0.02);
     bodyGroup.add(pipe);
 
     const inner = new THREE.Mesh(exhaustInnerGeo, exhaustInnerMat);
-    inner.position.set(ex, 0.33, 2.25);
+    inner.position.set(ex, 0.33, rearZ - 0.01);
     bodyGroup.add(inner);
   }
-  for (const ex of [-0.36, 0.36]) {
+  const flameXs = archetype === 'hyper' ? [0.0] : archetype === 'rally' ? [-0.46, 0.46] : [-0.36, 0.36];
+  for (const ex of flameXs) {
     const flame = new THREE.Mesh(flameGeo, flameMat);
-    flame.position.set(ex, 0.33, 2.60);
+    flame.position.set(ex, 0.33, rearZ + 0.38);
     flame.visible = false;
     bodyGroup.add(flame);
     exhaustFlames.push(flame);
@@ -487,13 +645,14 @@ export function createCarModel(
   const mirrorStemGeo = track(new THREE.BoxGeometry(0.16, 0.028, 0.07));
   const mirrorCapGeo = track(new THREE.SphereGeometry(0.075, 14, 10));
   mirrorCapGeo.scale(1.25, 0.62, 0.85);
+  const mirrorY = archetype === 'hyper' ? 0.80 : archetype === 'rally' ? 0.94 : 0.88;
   for (const side of [-1, 1]) {
     const stem = new THREE.Mesh(mirrorStemGeo, carbonMat);
-    stem.position.set(side * 0.88, 0.88, -0.44);
+    stem.position.set(side * 0.88, mirrorY, -0.44);
     bodyGroup.add(stem);
 
     const cap = new THREE.Mesh(mirrorCapGeo, paintMat);
-    cap.position.set(side * 0.98, 0.90, -0.44);
+    cap.position.set(side * 0.98, mirrorY + 0.02, -0.44);
     bodyGroup.add(cap);
   }
 
@@ -515,9 +674,11 @@ export function createCarModel(
     }),
   );
   const headlightBeams: THREE.Mesh[] = [];
+  const hlY = archetype === 'hyper' ? 0.50 : archetype === 'muscle' ? 0.65 : archetype === 'rally' ? 0.65 : 0.56;
+  const hlZ = frontZ + 0.22;
   for (const side of [-1, 1]) {
     const hl = new THREE.Mesh(hlGeo, headlightMat);
-    hl.position.set(side * 0.66, 0.56, -2.06);
+    hl.position.set(side * 0.66, hlY, hlZ);
     hl.rotation.y = side * -0.3;
     hl.rotation.x = 0.25;
     bodyGroup.add(hl);
@@ -530,36 +691,40 @@ export function createCarModel(
 
   // 8. Recessed full-width sculpted LED rear taillight blade + license plate recess (flush inside closed transom)
   const rearBezel = new THREE.Mesh(track(new THREE.BoxGeometry(1.66, 0.14, 0.08)), carbonMat);
-  rearBezel.position.set(0, 0.68, 2.25);
+  rearBezel.position.set(0, tailY, rearZ - 0.01);
   bodyGroup.add(rearBezel);
 
   const tailBar = new THREE.Mesh(track(new THREE.BoxGeometry(1.54, 0.044, 0.05)), tailLightMat);
-  tailBar.position.set(0, 0.68, 2.285);
+  tailBar.position.set(0, tailY, rearZ + 0.025);
   bodyGroup.add(tailBar);
 
   for (const side of [-1, 1]) {
     const tc = new THREE.Mesh(track(new THREE.BoxGeometry(0.32, 0.085, 0.06)), tailLightMat);
-    tc.position.set(side * 0.58, 0.68, 2.285);
+    tc.position.set(side * 0.58, tailY, rearZ + 0.025);
     bodyGroup.add(tc);
   }
 
   const plateRecess = new THREE.Mesh(track(new THREE.BoxGeometry(0.50, 0.13, 0.06)), accentMat);
-  plateRecess.position.set(0, 0.52, 2.25);
+  plateRecess.position.set(0, tailY - 0.16, rearZ - 0.01);
   bodyGroup.add(plateRecess);
 
   const plateMesh = new THREE.Mesh(
     track(new THREE.BoxGeometry(0.42, 0.095, 0.03)),
     track(new THREE.MeshStandardMaterial({ color: 0xe9e1d4, roughness: 0.42, metalness: 0.15 })),
   );
-  plateMesh.position.set(0, 0.52, 2.285);
+  plateMesh.position.set(0, tailY - 0.16, rearZ + 0.025);
   bodyGroup.add(plateMesh);
 
-  // Wheel placements flush with the wide muscular smooth fenders
+  // Wheel placements flush with each archetype's sculpted fenders
+  const wheelXFront = archetype === 'hyper' ? 1.02 : archetype === 'muscle' ? 1.01 : 0.99;
+  const wheelXRear = archetype === 'hyper' ? 1.08 : archetype === 'muscle' ? 1.06 : archetype === 'rally' ? 1.0 : 1.03;
+  const wheelZFront = archetype === 'rally' ? -1.24 : -1.38;
+  const wheelZRear = archetype === 'rally' ? 1.24 : archetype === 'hyper' ? 1.40 : 1.34;
   const wheelPositions: Array<[number, number, number, boolean]> = [
-    [-0.99, 0.34, -1.38, true], // FL
-    [0.99, 0.34, -1.38, true],  // FR
-    [-1.03, 0.35, 1.34, false], // RL
-    [1.03, 0.35, 1.34, false],  // RR
+    [-wheelXFront, 0.34, wheelZFront, true],  // FL
+    [wheelXFront, 0.34, wheelZFront, true],   // FR
+    [-wheelXRear, 0.35, wheelZRear, false],   // RL
+    [wheelXRear, 0.35, wheelZRear, false],    // RR
   ];
 
   // 10. Four silky-smooth 32-segment articulated Wheel Assemblies with deep-dish forged alloys

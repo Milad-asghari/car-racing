@@ -1,4 +1,4 @@
-import { ControlInput } from './types';
+import { CAR_MODELS, CarArchetype, CarModelSpec, ControlInput } from './types';
 import {
   TrackData,
   projectPointOntoTrack,
@@ -11,12 +11,21 @@ export const TOTAL_LAPS = 3;
 export const CAR_HALF_WIDTH = 1.02;
 export const CAR_HALF_LENGTH = 2.25;
 export const MAX_WALL_OFFSET = 6.8 - CAR_HALF_WIDTH * 0.92; // stays flush inside guardrails
+const GRAVITY = 22.0; // tuned for punchy arcade-sim jump hangtime
 
 export interface CarState {
   id: string;
   name: string;
   isPlayer: boolean;
   colorHex: string;
+
+  // Vehicle archetype & performance tuning
+  modelId: CarArchetype;
+  topSpeedMs: number;
+  nitroTopSpeedMs: number;
+  accelMult: number;
+  handlingMult: number;
+  nitroPower: number;
 
   // Spatial state
   x: number;
@@ -27,6 +36,14 @@ export interface CarState {
   vz: number;
   speed: number; // signed forward speed (m/s)
   angularVel: number;
+
+  // Airborne / ramp physics state
+  airY: number; // height offset above road surface
+  airVy: number; // vertical jump velocity (m/s)
+  airPitch: number; // nose angle during ramp ascent / flight
+  airborne: boolean;
+  onRampId: number;
+  landingImpact: number; // transient thump strength consumed by audio/camera
 
   // Secondary realistic suspension & visual animation state
   pitch: number; // nose dive on brake, squat on accel
@@ -42,6 +59,9 @@ export interface CarState {
   rpm: number; // 1000..8600
   nitro: number; // 0..100
   nitroActive: boolean;
+  padBoostTimer: number; // active boost burst from driving over a nitro pad
+  padCooldown: number;
+  padTriggered: boolean; // transient event for audio/particles
 
   // Track progress & race stats
   trackS: number;
@@ -76,9 +96,7 @@ export interface PhysicsStepContext {
 }
 
 const GEAR_RATIOS = [0, 3.6, 2.38, 1.72, 1.32, 1.04, 0.85];
-const GEAR_MAX_SPEEDS = [16, 17.5, 28.0, 39.5, 51.0, 62.5, 76.0]; // m/s (~273 km/h top speed with nitro)
-const CAR_MAX_NORMAL_SPEED = 66.0; // ~237 km/h natural top speed
-const CAR_NITRO_TOP_SPEED = 78.0; // ~280 km/h with boost
+const GEAR_MAX_SPEEDS = [16, 17.5, 28.0, 39.5, 51.0, 62.5, 76.0]; // base reference speeds (scaled per car)
 
 export function createCarAtGrid(
   track: TrackData,
@@ -88,6 +106,7 @@ export function createCarAtGrid(
   colorHex: string,
   gridIndex: number,
   aiSkill = 1.0,
+  modelSpec: CarModelSpec = CAR_MODELS[0],
 ): CarState {
   // Staggered 2x2 F1/GT starting grid just behind the start/finish line (s = 0)
   const row = Math.floor(gridIndex / 2);
@@ -106,6 +125,12 @@ export function createCarAtGrid(
     name,
     isPlayer,
     colorHex,
+    modelId: modelSpec.id,
+    topSpeedMs: modelSpec.topSpeedMs,
+    nitroTopSpeedMs: modelSpec.nitroTopSpeedMs,
+    accelMult: modelSpec.accelMult,
+    handlingMult: modelSpec.handlingMult,
+    nitroPower: modelSpec.nitroPower,
     x,
     y,
     z,
@@ -114,6 +139,12 @@ export function createCarAtGrid(
     vz: 0,
     speed: 0,
     angularVel: 0,
+    airY: 0,
+    airVy: 0,
+    airPitch: 0,
+    airborne: false,
+    onRampId: -1,
+    landingImpact: 0,
     pitch: 0,
     roll: 0,
     steerAngle: 0,
@@ -125,6 +156,9 @@ export function createCarAtGrid(
     rpm: 1200,
     nitro: 100,
     nitroActive: false,
+    padBoostTimer: 0,
+    padCooldown: 0,
+    padTriggered: false,
     trackS: startS,
     lateral,
     roadPitch: Math.asin(Math.max(-0.5, Math.min(0.5, sample.tangent.y))),
@@ -147,21 +181,22 @@ export function createCarAtGrid(
 }
 
 /**
- * Compute realistic engine RPM and gear from forward speed.
+ * Compute realistic engine RPM and gear from forward speed, scaled to the vehicle's top speed.
  */
-export function computeDrivetrain(speed: number): { gear: number; rpm: number } {
+export function computeDrivetrain(speed: number, topSpeedMs = 66.5): { gear: number; rpm: number } {
   if (speed < -0.6) {
     const rRatio = Math.min(1, Math.abs(speed) / GEAR_MAX_SPEEDS[0]);
     return { gear: 0, rpm: 1400 + rRatio * 5600 };
   }
+  const scale = Math.max(0.85, topSpeedMs / 66.5);
   const absSpeed = Math.max(0, speed);
   let gear = 1;
   for (let g = 1; g <= 6; g++) {
     gear = g;
-    if (absSpeed < GEAR_MAX_SPEEDS[g] * 0.94) break;
+    if (absSpeed < GEAR_MAX_SPEEDS[g] * scale * 0.94) break;
   }
-  const minS = gear === 1 ? 0 : GEAR_MAX_SPEEDS[gear - 1] * 0.56;
-  const maxS = GEAR_MAX_SPEEDS[gear];
+  const minS = gear === 1 ? 0 : GEAR_MAX_SPEEDS[gear - 1] * scale * 0.56;
+  const maxS = GEAR_MAX_SPEEDS[gear] * scale;
   const frac = Math.max(0, Math.min(1, (absSpeed - minS) / Math.max(1, maxS - minS)));
   const rpm = 1150 + frac * 7100;
   return { gear, rpm };
@@ -177,6 +212,10 @@ export function stepCarPhysics(car: CarState, input: ControlInput, ctx: PhysicsS
 
   car.wallImpact = 0;
   car.carImpact = 0;
+  car.landingImpact = 0;
+  car.padTriggered = false;
+  car.padCooldown = Math.max(0, car.padCooldown - dt);
+  car.padBoostTimer = Math.max(0, car.padBoostTimer - dt);
 
   // Forward & right unit vectors from current yaw (0 = -Z)
   const fwdX = -Math.sin(car.yaw);
@@ -189,46 +228,57 @@ export function stepCarPhysics(car: CarState, input: ControlInput, ctx: PhysicsS
   let lateralVel = car.vx * rightX + car.vz * rightZ;
 
   // Smooth steering angle with high-speed sensitivity reduction
-  const speedNorm = Math.min(1, Math.abs(forwardVel) / 55);
-  const maxSteer = 0.58 * (1 - 0.52 * speedNorm);
+  const speedNorm = Math.min(1, Math.abs(forwardVel) / Math.max(55, car.topSpeedMs * 0.85));
+  const maxSteer = (0.58 * (1 - 0.48 * speedNorm)) * (0.9 + car.handlingMult * 0.12);
   const targetSteer = input.steer * maxSteer;
-  const steerRate = input.steer === 0 ? 9.5 : 6.8;
+  const steerRate = (input.steer === 0 ? 9.5 : 6.8) * (0.9 + car.handlingMult * 0.12);
   car.steerAngle += (targetSteer - car.steerAngle) * Math.min(1, steerRate * dt);
 
-  // Nitro boost state
-  const canNitro = input.nitro && car.nitro > 4 && input.throttle > 0.1 && forwardVel > 6;
+  // Nitro boost state (manual Shift/N OR automatic boost burst from hitting a nitro pad!)
+  const manualNitro = input.nitro && car.nitro > 4 && input.throttle > 0.1 && forwardVel > 6;
+  const padNitro = car.padBoostTimer > 0 && forwardVel > 4;
+  const canNitro = manualNitro || padNitro;
   car.nitroActive = canNitro;
-  if (canNitro) {
-    car.nitro = Math.max(0, car.nitro - 28 * dt);
-  } else {
+  if (manualNitro && !padNitro) {
+    car.nitro = Math.max(0, car.nitro - 26 * dt);
+  } else if (!canNitro) {
     // Slow passive recharge + bonus when drifting cleanly
-    const driftBonus = car.drifting ? 14 : 0;
-    car.nitro = Math.min(100, car.nitro + (3.2 + driftBonus) * dt);
+    const driftBonus = car.drifting ? 15 : 0;
+    car.nitro = Math.min(100, car.nitro + (3.6 + driftBonus) * dt);
   }
 
   // Longitudinal forces: engine torque, braking, reverse, slope gravity, drag
-  const topSpeed = canNitro ? CAR_NITRO_TOP_SPEED : CAR_MAX_NORMAL_SPEED;
-  const torqueCurve = 1.0 - 0.55 * Math.pow(Math.max(0, forwardVel) / topSpeed, 1.5);
+  const topSpeed = canNitro
+    ? car.nitroTopSpeedMs + (padNitro ? 4.5 : 0)
+    : car.topSpeedMs;
+  const torqueCurve = 1.0 - 0.52 * Math.pow(Math.max(0, forwardVel) / topSpeed, 1.5);
   const gearFactor = Math.min(1.45, GEAR_RATIOS[Math.max(1, car.gear)] * 0.42);
   let accel = 0;
 
-  if (input.throttle > 0) {
-    const boostMult = canNitro ? 1.55 : 1.0;
-    accel += input.throttle * (15.0 + 7.2 * gearFactor) * Math.max(0.32, torqueCurve) * boostMult;
+  if (!car.airborne && input.throttle > 0) {
+    const boostMult = canNitro ? 1.5 * car.nitroPower * (padNitro ? 1.15 : 1.0) : 1.0;
+    accel +=
+      input.throttle *
+      (15.2 + 7.2 * gearFactor) *
+      car.accelMult *
+      Math.max(0.32, torqueCurve) *
+      boostMult;
+  } else if (padNitro) {
+    accel += 20.0 * car.nitroPower;
   }
 
   let braking = false;
-  if (input.brake > 0) {
+  if (input.brake > 0 && !car.airborne) {
     if (forwardVel > 1.2) {
-      accel -= input.brake * 34.0;
+      accel -= input.brake * 34.0 * (0.9 + car.handlingMult * 0.1);
       braking = true;
     } else {
       // Smooth reverse gear
-      accel -= input.brake * 13.5;
+      accel -= input.brake * 13.5 * car.accelMult;
     }
   }
 
-  if (input.handbrake && Math.abs(forwardVel) > 4) {
+  if (input.handbrake && Math.abs(forwardVel) > 4 && !car.airborne) {
     accel -= Math.sign(forwardVel) * 14.0;
     braking = true;
   }
@@ -236,15 +286,18 @@ export function stepCarPhysics(car: CarState, input: ControlInput, ctx: PhysicsS
   // Slight realistic uphill/downhill slope gravity component
   const projBefore = projectPointOntoTrack(ctx.track, car.x, car.z, car.trackS);
   const trackForwardDot = fwdX * projBefore.sample.tangent.x + fwdZ * projBefore.sample.tangent.z;
-  accel -= projBefore.sample.tangent.y * trackForwardDot * 6.5;
+  if (!car.airborne) {
+    accel -= projBefore.sample.tangent.y * trackForwardDot * 6.5;
+  }
 
-  // Aerodynamic drag + realistic rolling resistance
-  const aeroDrag = 0.0022 * forwardVel * Math.abs(forwardVel);
-  const rollingDrag = 0.035 * forwardVel;
+  // Aerodynamic drag + realistic rolling resistance (tuned per top speed so faster cars actually reach higher speed)
+  const aeroFactor = 0.0022 * Math.pow(66.5 / car.topSpeedMs, 1.45);
+  const aeroDrag = aeroFactor * forwardVel * Math.abs(forwardVel);
+  const rollingDrag = (car.airborne ? 0.012 : 0.032) * forwardVel;
   accel -= aeroDrag + rollingDrag;
 
   // Extra slight resistance if hugging the gravel shoulder beyond asphalt
-  if (Math.abs(projBefore.lateral) > ctx.track.halfWidth - 0.8) {
+  if (!car.airborne && Math.abs(projBefore.lateral) > ctx.track.halfWidth - 0.8) {
     accel -= forwardVel * 0.65;
   }
 
@@ -258,16 +311,23 @@ export function stepCarPhysics(car: CarState, input: ControlInput, ctx: PhysicsS
   if (forwardVel < -16) {
     forwardVel = -16;
   }
-  if (input.throttle === 0 && input.brake === 0 && Math.abs(forwardVel) < 0.15) {
+  if (input.throttle === 0 && input.brake === 0 && !padNitro && Math.abs(forwardVel) < 0.15) {
     forwardVel = 0;
   }
 
-  // Steering & yaw dynamics (feels weighty, planted, and thrilling in drifts)
+  // Steering & yaw dynamics (reduced mid-air control for realistic flight)
   const steerDir = forwardVel >= -0.2 ? 1 : -1;
   const lowSpeedTurn = Math.min(1, Math.abs(forwardVel) / 7.5);
   const driftMultiplier = input.handbrake ? 1.55 : 1.0;
+  const airSteerMult = car.airborne ? 0.25 : 1.0;
   const targetYawRate =
-    -input.steer * lowSpeedTurn * (2.25 - 0.82 * speedNorm) * steerDir * driftMultiplier;
+    -input.steer *
+    lowSpeedTurn *
+    (2.22 - 0.78 * speedNorm) *
+    car.handlingMult *
+    steerDir *
+    driftMultiplier *
+    airSteerMult;
 
   car.angularVel += (targetYawRate - car.angularVel) * Math.min(1, (input.handbrake ? 7.5 : 10.5) * dt);
   car.yaw += car.angularVel * dt;
@@ -278,10 +338,9 @@ export function stepCarPhysics(car: CarState, input: ControlInput, ctx: PhysicsS
   const newRightX = Math.cos(car.yaw);
   const newRightZ = -Math.sin(car.yaw);
 
-  // Lateral tire grip (reduced during handbrake or aggressive cornering for controlled power-slides)
-  const lateralGrip = input.handbrake ? 2.8 : 7.8;
-  // Turn injects subtle centrifugal slip into lateral velocity
-  const cornerSlip = -car.angularVel * forwardVel * (input.handbrake ? 0.14 : 0.06);
+  // Lateral tire grip (reduced during handbrake or aggressive cornering, negligible in air)
+  const lateralGrip = car.airborne ? 0.45 : (input.handbrake ? 2.8 : 7.8 * (0.85 + car.handlingMult * 0.18));
+  const cornerSlip = car.airborne ? 0 : -car.angularVel * forwardVel * (input.handbrake ? 0.14 : 0.06);
   lateralVel += cornerSlip * dt;
   lateralVel *= Math.exp(-lateralGrip * dt);
 
@@ -296,18 +355,100 @@ export function stepCarPhysics(car: CarState, input: ControlInput, ctx: PhysicsS
 
   // Slip ratio & drift detection
   const absLat = Math.abs(lateralVel);
-  car.slipRatio = Math.max(
-    0,
-    Math.min(1, (absLat - 1.1) / 9.5 + (input.handbrake && Math.abs(forwardVel) > 8 ? 0.45 : 0)),
-  );
-  car.drifting = car.slipRatio > 0.28 && Math.abs(forwardVel) > 10;
+  car.slipRatio = car.airborne
+    ? 0
+    : Math.max(
+        0,
+        Math.min(1, (absLat - 1.1) / 9.5 + (input.handbrake && Math.abs(forwardVel) > 8 ? 0.45 : 0)),
+      );
+  car.drifting = !car.airborne && car.slipRatio > 0.28 && Math.abs(forwardVel) > 10;
 
   // Track projection & guardrail sliding collision
   const proj = projectPointOntoTrack(ctx.track, car.x, car.z, projBefore.s);
   const prevS = car.trackS;
   car.trackS = proj.s;
   car.lateral = proj.lateral;
-  car.y = proj.height;
+
+  // Check glowing Nitro Boost Pads (flush on road)
+  if (!car.airborne && car.padCooldown <= 0 && Math.abs(forwardVel) > 4) {
+    for (const pad of ctx.track.nitroPads) {
+      const ds = signedTrackDelta(pad.s, proj.s, ctx.track.length);
+      if (Math.abs(ds) <= pad.length * 0.55 && Math.abs(proj.lateral - pad.lateral) <= pad.width * 0.58) {
+        car.nitro = Math.min(100, car.nitro + 42);
+        car.padBoostTimer = 1.65;
+        car.padCooldown = 1.4;
+        car.padTriggered = true;
+        break;
+      }
+    }
+  }
+
+  // Check Launch Ramps & Airborne gravity physics
+  let activeRampHeight = 0;
+  let activeRampPitch = 0;
+  let activeRampId = -1;
+  let activeRampSlope = 0;
+
+  for (const ramp of ctx.track.ramps) {
+    const ds = signedTrackDelta(ramp.s, proj.s, ctx.track.length); // -length/2 (entry) .. +length/2 (lip)
+    if (
+      Math.abs(ds) <= ramp.length * 0.52 &&
+      Math.abs(proj.lateral - ramp.lateral) <= ramp.width * 0.54
+    ) {
+      const progress = Math.max(0, Math.min(1, (ds + ramp.length * 0.5) / ramp.length));
+      // Smooth curved kicker profile (gentle entry, steeper launch lip)
+      activeRampHeight = ramp.height * Math.pow(progress, 1.35);
+      activeRampSlope = (1.35 * ramp.height * Math.pow(Math.max(0.15, progress), 0.35)) / ramp.length;
+      activeRampPitch = Math.atan(activeRampSlope);
+      activeRampId = ramp.id;
+      break;
+    }
+  }
+
+  if (car.airborne) {
+    car.airVy -= GRAVITY * dt;
+    car.airY += car.airVy * dt;
+    // Slight nose-up on ascent, gently leveling toward landing
+    const flightPitch = Math.max(-0.22, Math.min(0.28, car.airVy * 0.022));
+    car.airPitch += (flightPitch - car.airPitch) * Math.min(1, 5.5 * dt);
+
+    if (car.airY <= activeRampHeight) {
+      car.landingImpact = Math.min(1, Math.abs(car.airVy) / 14);
+      car.airY = activeRampHeight;
+      car.airVy = 0;
+      car.airborne = false;
+      car.onRampId = activeRampId;
+      // Landing suspension squat
+      car.pitch = Math.min(0.08, car.landingImpact * 0.09);
+    }
+  } else {
+    if (activeRampId !== -1) {
+      // Climbing ramp smoothly!
+      car.airY = activeRampHeight;
+      car.airPitch += (activeRampPitch - car.airPitch) * Math.min(1, 16 * dt);
+      car.onRampId = activeRampId;
+      car.airVy = Math.max(0, forwardVel * activeRampSlope);
+    } else if (car.onRampId !== -1) {
+      // Just drove off the launch lip!
+      const ramp = ctx.track.ramps[car.onRampId];
+      car.onRampId = -1;
+      if (ramp && forwardVel > 9.5) {
+        const lipSlope = (1.35 * ramp.height) / ramp.length;
+        car.airborne = true;
+        car.airY = ramp.height;
+        car.airVy = Math.min(15.5, forwardVel * lipSlope * 1.18);
+        car.airPitch = Math.atan(lipSlope);
+      } else {
+        car.airY = 0;
+        car.airPitch = 0;
+      }
+    } else {
+      car.airY = 0;
+      car.airPitch += (0 - car.airPitch) * Math.min(1, 12 * dt);
+    }
+  }
+
+  car.y = proj.height + car.airY;
 
   const roadPitch = Math.asin(Math.max(-0.45, Math.min(0.45, proj.sample.tangent.y)));
   car.roadPitch += (roadPitch - car.roadPitch) * Math.min(1, 14 * dt);
@@ -349,7 +490,9 @@ export function stepCarPhysics(car: CarState, input: ControlInput, ctx: PhysicsS
   // Suspension pitch (squat on accel, nose dive on brake) and roll (lean out of corner)
   const longAccel = (forwardVel - prevForwardVel) / dt;
   const targetPitch = Math.max(-0.075, Math.min(0.065, -longAccel * 0.0028));
-  const targetRoll = Math.max(-0.095, Math.min(0.095, -car.angularVel * Math.min(1, Math.abs(forwardVel) / 28) * 0.048));
+  const targetRoll = car.airborne
+    ? 0
+    : Math.max(-0.095, Math.min(0.095, -car.angularVel * Math.min(1, Math.abs(forwardVel) / 28) * 0.048));
   car.pitch += (targetPitch - car.pitch) * Math.min(1, 8.5 * dt);
   car.roll += (targetRoll - car.roll) * Math.min(1, 8.5 * dt);
 
@@ -357,8 +500,8 @@ export function stepCarPhysics(car: CarState, input: ControlInput, ctx: PhysicsS
   car.wheelSpin += (forwardVel / 0.34) * dt;
   car.brakeLight += ((braking ? 1 : 0) - car.brakeLight) * Math.min(1, 14 * dt);
 
-  // Drivetrain gear & RPM
-  const dtInfo = computeDrivetrain(forwardVel);
+  // Drivetrain gear & RPM (scaled per car top speed)
+  const dtInfo = computeDrivetrain(forwardVel, car.topSpeedMs);
   car.gear = dtInfo.gear;
   car.rpm += (dtInfo.rpm - car.rpm) * Math.min(1, 12 * dt);
 

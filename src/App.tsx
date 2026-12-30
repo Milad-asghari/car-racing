@@ -7,7 +7,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Camera, Pause, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import {
   CAR_LIVERIES,
+  CAR_MODELS,
   CarLivery,
+  CarModelSpec,
   HudSnapshot,
 } from './game/types';
 import { RaceEngineController, createRaceEngine } from './game/engine';
@@ -37,6 +39,8 @@ const INITIAL_HUD: HudSnapshot = {
   gear: 1,
   nitro: 100,
   nitroActive: false,
+  padBoostActive: false,
+  airborne: false,
   drifting: false,
   wrongWay: false,
   position: 1,
@@ -57,6 +61,7 @@ export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<RaceEngineController | null>(null);
   const [selectedLivery, setSelectedLivery] = useState<CarLivery>(CAR_LIVERIES[0]);
+  const [selectedModel, setSelectedModel] = useState<CarModelSpec>(CAR_MODELS[0]);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [minimapGeo, setMinimapGeo] = useState<{ path: string; viewBox: string }>({
     path: '',
@@ -75,6 +80,7 @@ export default function App() {
       CAR_LIVERIES[0],
       (snap) => setHud(snap),
       autoStart,
+      CAR_MODELS[0],
     );
     engineRef.current = controller;
     const mm = controller.getTrackMinimapPath();
@@ -89,6 +95,16 @@ export default function App() {
   const handleSelectLivery = (livery: CarLivery) => {
     setSelectedLivery(livery);
     engineRef.current?.setLivery(livery);
+  };
+
+  const handleSelectModel = (model: CarModelSpec) => {
+    setSelectedModel(model);
+    engineRef.current?.setCarModel(model);
+    const defaultLiv = CAR_LIVERIES.find((l) => l.id === model.defaultLiveryId);
+    if (defaultLiv) {
+      setSelectedLivery(defaultLiv);
+      engineRef.current?.setLivery(defaultLiv);
+    }
   };
 
   const handleStart = (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -166,10 +182,78 @@ export default function App() {
               </text>
             </svg>
 
-            {/* Primary Start Action & Car Livery Selector */}
-            <div className="pointer-events-auto mt-6 flex flex-col items-start gap-5">
-              <div className="flex flex-col gap-2">
-                <span className="text-xs font-medium tracking-[0.14em] text-[#e8d5c4]/85 uppercase">
+            {/* Car Model Selector + Paint Finish + Primary Start Action */}
+            <div className="pointer-events-auto mt-5 flex flex-col items-start gap-4">
+              {/* Four Car Models with distinct top speeds */}
+              <div className="flex w-full max-w-[390px] flex-col gap-2">
+                <div className="flex items-baseline justify-between">
+                  <span className="text-[11px] font-semibold tracking-[0.14em] text-[#e8d5c4]/85 uppercase">
+                    Select Car · {selectedModel.tagline}
+                  </span>
+                  <span className="font-display text-xs font-bold text-[#f5b26b] tabular-nums">
+                    {selectedModel.displayTopKmh} km/h
+                  </span>
+                </div>
+                <div
+                  className="grid grid-cols-2 gap-1.5"
+                  role="radiogroup"
+                  aria-label="Car model"
+                >
+                  {CAR_MODELS.map((model) => {
+                    const active = model.id === selectedModel.id;
+                    return (
+                      <button
+                        key={model.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          handleSelectModel(model);
+                        }}
+                        className={`flex flex-col items-start rounded-lg border px-3 py-2 text-left transition-colors ${
+                          active
+                            ? 'border-[#f5b26b] bg-[#2a191b]/88 text-[#fff8f0]'
+                            : 'border-white/14 bg-[#160f16]/68 text-[#e5d2c0]/85 hover:border-white/30 hover:bg-[#22161e]/82'
+                        }`}
+                      >
+                        <span className="font-display text-xs font-bold tracking-[0.04em] uppercase">
+                          {model.name}
+                        </span>
+                        <span className="mt-0.5 text-[10px] font-medium text-[#f5b26b]/90 tabular-nums">
+                          {model.displayTopKmh} km/h · {model.tagline}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Compact Speed / Accel / Grip bars for active model */}
+                <div className="mt-1 grid grid-cols-3 gap-2.5 rounded-lg border border-white/10 bg-[#160f16]/65 px-3 py-2">
+                  {[
+                    { label: 'Speed', val: selectedModel.stats.speed },
+                    { label: 'Accel', val: selectedModel.stats.accel },
+                    { label: 'Grip', val: selectedModel.stats.grip },
+                  ].map((stat) => (
+                    <div key={stat.label} className="flex flex-col gap-1">
+                      <div className="flex justify-between text-[9px] font-semibold tracking-[0.12em] text-[#decab8]/85 uppercase">
+                        <span>{stat.label}</span>
+                        <span className="tabular-nums text-[#f5b26b]">{stat.val}</span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-sm bg-white/12">
+                        <div
+                          className="h-full bg-[#f59e0b] transition-[width] duration-200"
+                          style={{ width: `${stat.val}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Paint Swatches */}
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[11px] font-medium tracking-[0.14em] text-[#e8d5c4]/80 uppercase">
                   Finish · {selectedLivery.name}
                 </span>
                 <div className="flex items-center gap-2.5" role="radiogroup" aria-label="Car finish">
@@ -186,7 +270,7 @@ export default function App() {
                           e.currentTarget.blur();
                           handleSelectLivery(liv);
                         }}
-                        className={`h-8 w-8 rounded-full transition-transform ${
+                        className={`h-7 w-7 rounded-full transition-transform ${
                           active
                             ? 'scale-110 ring-2 ring-[#f5b26b] ring-offset-2 ring-offset-[#1a1118]'
                             : 'opacity-80 hover:scale-105 hover:opacity-100'
@@ -392,7 +476,9 @@ export default function App() {
             {/* Compact Nitro Bar */}
             <div className="flex flex-col items-end gap-1.5">
               <div className="flex items-center gap-2 text-[10px] font-semibold tracking-[0.12em] text-[#f0d8c0]/85 uppercase">
-                {hud.drifting && <span className="text-[#f5b26b]">Drift</span>}
+                {hud.airborne && <span className="text-[#fde047]">Air</span>}
+                {hud.padBoostActive && <span className="text-[#38bdf8]">Boost</span>}
+                {hud.drifting && !hud.airborne && <span className="text-[#f5b26b]">Drift</span>}
                 <span>Nitro</span>
               </div>
               <div className="h-2.5 w-28 overflow-hidden rounded-sm bg-[#2b2028]">

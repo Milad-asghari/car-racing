@@ -107,6 +107,81 @@ export interface RaceStandingsEntry {
   colorHex: string;
 }
 
+export type CarArchetype = 'gt' | 'hyper' | 'muscle' | 'rally';
+
+export interface CarModelSpec {
+  id: CarArchetype;
+  name: string;
+  tagline: string;
+  topSpeedMs: number;
+  nitroTopSpeedMs: number;
+  accelMult: number;
+  handlingMult: number;
+  nitroPower: number;
+  displayTopKmh: number;
+  defaultLiveryId: string;
+  stats: {
+    speed: number; // 0..100 bar rating
+    accel: number; // 0..100 bar rating
+    grip: number;  // 0..100 bar rating
+  };
+}
+
+export const CAR_MODELS: CarModelSpec[] = [
+  {
+    id: 'gt',
+    name: 'Alpen GT',
+    tagline: 'Balanced Coupe',
+    topSpeedMs: 66.5,
+    nitroTopSpeedMs: 79.0,
+    accelMult: 1.0,
+    handlingMult: 1.0,
+    nitroPower: 1.0,
+    displayTopKmh: 240,
+    defaultLiveryId: 'crimson',
+    stats: { speed: 74, accel: 76, grip: 82 },
+  },
+  {
+    id: 'hyper',
+    name: 'Vespera V12',
+    tagline: 'Top-Speed Hyper',
+    topSpeedMs: 81.0,
+    nitroTopSpeedMs: 95.0,
+    accelMult: 1.24,
+    handlingMult: 1.06,
+    nitroPower: 1.24,
+    displayTopKmh: 292,
+    defaultLiveryId: 'glacier',
+    stats: { speed: 98, accel: 94, grip: 88 },
+  },
+  {
+    id: 'muscle',
+    name: 'Brenner RS',
+    tagline: 'V8 Torque',
+    topSpeedMs: 72.8,
+    nitroTopSpeedMs: 86.0,
+    accelMult: 1.18,
+    handlingMult: 0.88,
+    nitroPower: 1.16,
+    displayTopKmh: 262,
+    defaultLiveryId: 'amber',
+    stats: { speed: 86, accel: 90, grip: 68 },
+  },
+  {
+    id: 'rally',
+    name: 'Kestrel Evo',
+    tagline: 'Drift Agile',
+    topSpeedMs: 62.8,
+    nitroTopSpeedMs: 74.5,
+    accelMult: 1.08,
+    handlingMult: 1.24,
+    nitroPower: 1.1,
+    displayTopKmh: 226,
+    defaultLiveryId: 'pine',
+    stats: { speed: 65, accel: 82, grip: 96 },
+  },
+];
+
 export interface HudSnapshot {
   phase: GamePhase;
   countdown: number; // 3, 2, 1, 0 (GO!), -1 (hidden)
@@ -115,6 +190,8 @@ export interface HudSnapshot {
   gear: number; // 0=R, 1..6
   nitro: number; // 0..100
   nitroActive: boolean;
+  padBoostActive: boolean;
+  airborne: boolean;
   drifting: boolean;
   wrongWay: boolean;
   position: number; // 1..4

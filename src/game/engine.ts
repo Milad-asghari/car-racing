@@ -3,8 +3,10 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   AI_LIVERIES,
   CAR_LIVERIES,
+  CAR_MODELS,
   CameraMode,
   CarLivery,
+  CarModelSpec,
   ControlInput,
   GamePhase,
   HudSnapshot,
@@ -68,6 +70,7 @@ export interface RaceEngineController {
   restartRace: () => void;
   returnToTitle: () => void;
   setLivery: (livery: CarLivery) => void;
+  setCarModel: (model: CarModelSpec) => void;
   cycleCamera: () => void;
   toggleMute: () => void;
   setTouchInput: (patch: Partial<ControlInput>) => void;
@@ -80,6 +83,7 @@ export function createRaceEngine(
   initialLivery: CarLivery,
   onHudUpdate: (snapshot: HudSnapshot) => void,
   autoStart: boolean,
+  initialModel: CarModelSpec = CAR_MODELS[0],
 ): RaceEngineController {
   const isSoftwareGl = detectSoftwareGl();
 
@@ -159,26 +163,49 @@ export function createRaceEngine(
   // Audio synthesizer
   const audio = new RaceAudioEngine();
 
-  // Build Cars & Rigs
+  // Build Cars & Rigs (multi-class grid with varied models!)
   let selectedLivery: CarLivery = initialLivery;
+  let selectedModel: CarModelSpec = initialModel;
+  const aiModels: CarModelSpec[] = [CAR_MODELS[2], CAR_MODELS[0], CAR_MODELS[3]];
   let cars: CarState[] = [];
   const carRigs: CarMeshRig[] = [];
+
+  function rebuildPlayerRig(): void {
+    const oldRig = carRigs[0];
+    if (oldRig) {
+      scene.remove(oldRig.root);
+      oldRig.dispose();
+    }
+    const nextRig = createCarModel(selectedLivery, textures.contactShadowMap, true, selectedModel.id);
+    scene.add(nextRig.root);
+    carRigs[0] = nextRig;
+    if (cars[0]) {
+      cars[0].modelId = selectedModel.id;
+      cars[0].topSpeedMs = selectedModel.topSpeedMs;
+      cars[0].nitroTopSpeedMs = selectedModel.nitroTopSpeedMs;
+      cars[0].accelMult = selectedModel.accelMult;
+      cars[0].handlingMult = selectedModel.handlingMult;
+      cars[0].nitroPower = selectedModel.nitroPower;
+    }
+    syncCarMeshes();
+  }
 
   function initGrid(): void {
     // Clear existing rigs if any
     if (carRigs.length === 0) {
       for (let i = 0; i < 4; i++) {
         const livery = i === 0 ? selectedLivery : AI_LIVERIES[i - 1];
-        const rig = createCarModel(livery, textures.contactShadowMap, i === 0);
+        const model = i === 0 ? selectedModel : aiModels[i - 1];
+        const rig = createCarModel(livery, textures.contactShadowMap, i === 0, model.id);
         scene.add(rig.root);
         carRigs.push(rig);
       }
     }
     cars = [
-      createCarAtGrid(track, 'player', 'You', true, selectedLivery.hex, 0, 1.0),
-      createCarAtGrid(track, 'ai-1', AI_NAMES[0], false, AI_LIVERIES[0].hex, 1, 0.99),
-      createCarAtGrid(track, 'ai-2', AI_NAMES[1], false, AI_LIVERIES[1].hex, 2, 0.95),
-      createCarAtGrid(track, 'ai-3', AI_NAMES[2], false, AI_LIVERIES[2].hex, 3, 0.91),
+      createCarAtGrid(track, 'player', 'You', true, selectedLivery.hex, 0, 1.0, selectedModel),
+      createCarAtGrid(track, 'ai-1', AI_NAMES[0], false, AI_LIVERIES[0].hex, 1, 0.99, aiModels[0]),
+      createCarAtGrid(track, 'ai-2', AI_NAMES[1], false, AI_LIVERIES[1].hex, 2, 0.96, aiModels[1]),
+      createCarAtGrid(track, 'ai-3', AI_NAMES[2], false, AI_LIVERIES[2].hex, 3, 0.93, aiModels[2]),
     ];
     carRigs[0].setLivery(selectedLivery);
     syncCarMeshes();
@@ -439,7 +466,7 @@ export function createRaceEngine(
       const c = cars[i];
       const rig = carRigs[i];
       rig.root.position.set(c.x, c.y, c.z);
-      _euler.set(c.roadPitch, c.yaw, -c.roadRoll);
+      _euler.set(c.roadPitch + c.airPitch, c.yaw, -c.roadRoll);
       rig.root.quaternion.setFromEuler(_euler);
 
       // Suspension squat/dive/lean on body shell
@@ -506,6 +533,8 @@ export function createRaceEngine(
       gear: player.gear,
       nitro: Math.round(player.nitro),
       nitroActive: player.nitroActive,
+      padBoostActive: player.padBoostTimer > 0,
+      airborne: player.airborne,
       drifting: player.drifting,
       wrongWay: player.wrongWay,
       position: playerPos,
@@ -685,6 +714,48 @@ export function createRaceEngine(
             }
           }
 
+          if (c.padTriggered) {
+            if (c.isPlayer) {
+              trauma = Math.min(0.65, trauma + 0.16);
+              audio.playBeep(true);
+            }
+            for (let k = 0; k < 8; k++) {
+              emitParticle(
+                c.x + (Math.random() - 0.5) * 1.6,
+                c.y + 0.35,
+                c.z + (Math.random() - 0.5) * 1.6,
+                (Math.random() - 0.5) * 6,
+                1.0 + Math.random() * 2.5,
+                (Math.random() - 0.5) * 6,
+                0.45 + Math.random() * 0.25,
+                0.22,
+                0.76,
+                1.0,
+              );
+            }
+          }
+
+          if (c.landingImpact > 0.22) {
+            if (c.isPlayer) {
+              trauma = Math.min(1, trauma + c.landingImpact * 0.45);
+              audio.playImpact(c.landingImpact * 0.65);
+            }
+            for (let k = 0; k < 6; k++) {
+              emitParticle(
+                c.x + (Math.random() - 0.5) * 1.8,
+                c.y + 0.15,
+                c.z + (Math.random() - 0.5) * 1.8,
+                (Math.random() - 0.5) * 4,
+                0.6 + Math.random() * 1.4,
+                (Math.random() - 0.5) * 4,
+                0.45 + Math.random() * 0.25,
+                0.88,
+                0.78,
+                0.66,
+              );
+            }
+          }
+
           if (c.slipRatio > 0.26 && Math.abs(c.speed) > 8) {
             const fwdX = -Math.sin(c.yaw);
             const fwdZ = -Math.cos(c.yaw);
@@ -780,6 +851,7 @@ export function createRaceEngine(
     sunLight.target.position.set(player.x, player.y, player.z);
     sunLight.target.updateMatrixWorld();
 
+    world.update(worldTime);
     sky.update(worldTime, camera.position);
   }
 
@@ -836,6 +908,12 @@ export function createRaceEngine(
     selectedLivery = livery;
     if (cars[0]) cars[0].colorHex = livery.hex;
     if (carRigs[0]) carRigs[0].setLivery(livery);
+    emitHud(true);
+  }
+
+  function setCarModel(model: CarModelSpec): void {
+    selectedModel = model;
+    rebuildPlayerRig();
     emitHud(true);
   }
 
@@ -929,6 +1007,7 @@ export function createRaceEngine(
     restartRace,
     returnToTitle,
     setLivery,
+    setCarModel,
     cycleCamera,
     toggleMute,
     setTouchInput,

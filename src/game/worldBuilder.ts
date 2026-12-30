@@ -4,6 +4,7 @@ import { ProceduralTextureSet } from './textures';
 
 export interface BuiltWorld {
   group: THREE.Group;
+  update: (time: number) => void;
   dispose: () => void;
 }
 
@@ -851,8 +852,248 @@ export function buildMountainWorld(
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // 12. Sculpted Curved Launch Ramps (single source of truth: track.ramps)
+  // ---------------------------------------------------------------------------
+  const rampCanvas = document.createElement('canvas');
+  rampCanvas.width = 256;
+  rampCanvas.height = 512;
+  const rCtx = rampCanvas.getContext('2d');
+  if (rCtx) {
+    rCtx.fillStyle = '#2c292e';
+    rCtx.fillRect(0, 0, 256, 512);
+    // Steel diamond deck grooves
+    rCtx.strokeStyle = 'rgba(255,255,255,0.09)';
+    rCtx.lineWidth = 3;
+    for (let y = 0; y < 512; y += 28) {
+      rCtx.beginPath();
+      rCtx.moveTo(0, y);
+      rCtx.lineTo(256, y);
+      rCtx.stroke();
+    }
+    // Bold amber chevron arrows pointing toward launch lip (top = v=1 = front)
+    rCtx.strokeStyle = '#f59e0b';
+    rCtx.lineWidth = 18;
+    rCtx.lineJoin = 'miter';
+    for (const cy of [420, 300, 180]) {
+      rCtx.beginPath();
+      rCtx.moveTo(46, cy + 44);
+      rCtx.lineTo(128, cy - 22);
+      rCtx.lineTo(210, cy + 44);
+      rCtx.stroke();
+    }
+    // Bright launch-lip safety stripe at top edge
+    for (let x = -32; x < 288; x += 48) {
+      rCtx.fillStyle = '#f5b26b';
+      rCtx.beginPath();
+      rCtx.moveTo(x, 0);
+      rCtx.lineTo(x + 26, 0);
+      rCtx.lineTo(x + 12, 46);
+      rCtx.lineTo(x - 14, 46);
+      rCtx.closePath();
+      rCtx.fill();
+    }
+  }
+  const rampDeckTex = reg(new THREE.CanvasTexture(rampCanvas));
+  rampDeckTex.colorSpace = THREE.SRGBColorSpace;
+  rampDeckTex.anisotropy = 4;
+
+  const rampDeckMat = reg(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: rampDeckTex,
+      roughness: 0.56,
+      metalness: 0.42,
+      emissive: new THREE.Color(0x3a1d06),
+      emissiveIntensity: 0.55,
+    }),
+  );
+  const rampSideMat = reg(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b3538,
+      metalness: 0.68,
+      roughness: 0.45,
+    }),
+  );
+  const rampRailMat = reg(
+    new THREE.MeshStandardMaterial({
+      color: 0xffb347,
+      emissive: new THREE.Color(0xf97316),
+      emissiveIntensity: 1.55,
+      roughness: 0.25,
+    }),
+  );
+
+  for (const ramp of track.ramps) {
+    const smp = sampleTrackAt(track, ramp.s);
+    const rYaw = Math.atan2(-smp.tangent.x, -smp.tangent.z);
+    const rg = new THREE.Group();
+    const baseY = smp.pos.y - ramp.lateral * Math.sin(smp.bankAngle);
+    rg.position.set(
+      smp.pos.x + smp.right.x * ramp.lateral,
+      baseY,
+      smp.pos.z + smp.right.z * ramp.lateral,
+    );
+    rg.rotation.set(Math.asin(Math.max(-0.4, Math.min(0.4, smp.tangent.y))), rYaw, -smp.bankAngle, 'YXZ');
+
+    // Extrude smooth curved kicker profile matching physics height curve: height * progress^1.35
+    const segs = 12;
+    const shape = new THREE.Shape();
+    shape.moveTo(-ramp.length * 0.5, 0);
+    for (let k = 0; k <= segs; k++) {
+      const p = k / segs;
+      const lx = -ramp.length * 0.5 + p * ramp.length;
+      const ly = ramp.height * Math.pow(p, 1.35);
+      shape.lineTo(lx, ly);
+    }
+    shape.lineTo(ramp.length * 0.5, 0);
+    shape.closePath();
+
+    const bodyGeo = reg(new THREE.ExtrudeGeometry(shape, { depth: ramp.width, bevelEnabled: false }));
+    // Extrude runs along +Z; rotate so width spans X and length spans -Z (forward)
+    bodyGeo.translate(0, 0, -ramp.width * 0.5);
+    bodyGeo.rotateY(Math.PI / 2);
+    const bodyMesh = new THREE.Mesh(bodyGeo, rampSideMat);
+    bodyMesh.castShadow = true;
+    bodyMesh.receiveShadow = true;
+    rg.add(bodyMesh);
+
+    // Top textured launch surface ribbon
+    const deckVerts: number[] = [];
+    const deckUvs: number[] = [];
+    const deckIdx: number[] = [];
+    const hw = ramp.width * 0.49;
+    for (let k = 0; k <= segs; k++) {
+      const p = k / segs;
+      const lz = ramp.length * 0.5 - p * ramp.length; // +len/2 (entry) -> -len/2 (lip)
+      const ly = ramp.height * Math.pow(p, 1.35) + 0.025;
+      deckVerts.push(-hw, ly, lz, hw, ly, lz);
+      deckUvs.push(0, p, 1, p);
+      if (k < segs) {
+        const a = k * 2;
+        deckIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+    const deckGeo = reg(new THREE.BufferGeometry());
+    deckGeo.setAttribute('position', new THREE.Float32BufferAttribute(deckVerts, 3));
+    deckGeo.setAttribute('uv', new THREE.Float32BufferAttribute(deckUvs, 2));
+    deckGeo.setIndex(deckIdx);
+    deckGeo.computeVertexNormals();
+    rg.add(new THREE.Mesh(deckGeo, rampDeckMat));
+
+    // Glowing amber edge guide strips along left/right ramp borders
+    const railGeo = reg(new THREE.BoxGeometry(0.14, 0.14, 1.0));
+    for (const side of [-1, 1]) {
+      for (let k = 0; k < segs; k += 2) {
+        const p0 = k / segs;
+        const p1 = (k + 1) / segs;
+        const pm = (p0 + p1) * 0.5;
+        const y0 = ramp.height * Math.pow(p0, 1.35);
+        const y1 = ramp.height * Math.pow(p1, 1.35);
+        const dz = ramp.length / segs;
+        const slopeAng = Math.atan2(y1 - y0, dz);
+        const marker = new THREE.Mesh(railGeo, rampRailMat);
+        marker.position.set(
+          side * (ramp.width * 0.5 + 0.02),
+          (y0 + y1) * 0.5 + 0.11,
+          ramp.length * 0.5 - pm * ramp.length,
+        );
+        marker.rotation.x = slopeAng;
+        rg.add(marker);
+      }
+    }
+
+    group.add(rg);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 13. Animated Glowing Nitro Boost Pads (single source of truth: track.nitroPads)
+  // ---------------------------------------------------------------------------
+  const padCanvas = document.createElement('canvas');
+  padCanvas.width = 256;
+  padCanvas.height = 512;
+  const pCtx = padCanvas.getContext('2d');
+  if (pCtx) {
+    pCtx.fillStyle = '#081b2a';
+    pCtx.fillRect(0, 0, 256, 512);
+    // Glowing electric cyan chevrons
+    for (let i = 0; i < 4; i++) {
+      const cy = 78 + i * 124;
+      pCtx.strokeStyle = i % 2 === 0 ? '#38bdf8' : '#7dd3fc';
+      pCtx.lineWidth = 22;
+      pCtx.lineCap = 'round';
+      pCtx.lineJoin = 'round';
+      pCtx.beginPath();
+      pCtx.moveTo(42, cy + 36);
+      pCtx.lineTo(128, cy - 28);
+      pCtx.lineTo(214, cy + 36);
+      pCtx.stroke();
+    }
+    // Outer bright edge rails
+    pCtx.fillStyle = '#38bdf8';
+    pCtx.fillRect(0, 0, 14, 512);
+    pCtx.fillRect(242, 0, 14, 512);
+  }
+  const nitroPadTex = reg(new THREE.CanvasTexture(padCanvas));
+  nitroPadTex.colorSpace = THREE.SRGBColorSpace;
+  nitroPadTex.wrapS = THREE.ClampToEdgeWrapping;
+  nitroPadTex.wrapT = THREE.RepeatWrapping;
+  nitroPadTex.anisotropy = 4;
+
+  const nitroPadMat = reg(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: nitroPadTex,
+      emissive: new THREE.Color(0x0ea5e9),
+      emissiveMap: nitroPadTex,
+      emissiveIntensity: 1.9,
+      roughness: 0.25,
+      metalness: 0.4,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+    }),
+  );
+  const nitroFrameMat = reg(
+    new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      metalness: 0.72,
+      roughness: 0.35,
+    }),
+  );
+
+  for (const pad of track.nitroPads) {
+    const smp = sampleTrackAt(track, pad.s);
+    const pYaw = Math.atan2(-smp.tangent.x, -smp.tangent.z);
+    const pg = new THREE.Group();
+    const baseY = smp.pos.y - pad.lateral * Math.sin(smp.bankAngle);
+    pg.position.set(
+      smp.pos.x + smp.right.x * pad.lateral,
+      baseY + 0.045,
+      smp.pos.z + smp.right.z * pad.lateral,
+    );
+    pg.rotation.set(Math.asin(Math.max(-0.4, Math.min(0.4, smp.tangent.y))), pYaw, -smp.bankAngle, 'YXZ');
+
+    const padGeo = reg(new THREE.PlaneGeometry(pad.width, pad.length));
+    padGeo.rotateX(-Math.PI / 2);
+    pg.add(new THREE.Mesh(padGeo, nitroPadMat));
+
+    const sideFrameGeo = reg(new THREE.BoxGeometry(0.18, 0.09, pad.length + 0.2));
+    for (const side of [-1, 1]) {
+      const f = new THREE.Mesh(sideFrameGeo, nitroFrameMat);
+      f.position.set(side * (pad.width * 0.5 + 0.09), 0.01, 0);
+      pg.add(f);
+    }
+
+    group.add(pg);
+  }
+
   return {
     group,
+    update(time: number) {
+      // Animate forward-scrolling electric cyan chevrons on nitro boost pads
+      nitroPadTex.offset.y = -(time * 1.45) % 1;
+      nitroPadMat.emissiveIntensity = 1.65 + Math.sin(time * 5.2) * 0.35;
+    },
     dispose() {
       disposables.forEach((d) => d.dispose());
     },
