@@ -150,6 +150,8 @@ export default function App() {
   const [selectedModel, setSelectedModel] = useState<CarModelSpec>(CAR_MODELS[0]);
   const [previewCarId, setPreviewCarId] = useState<CarModelSpec['id']>(CAR_MODELS[0].id);
   const [selectedMapId, setSelectedMapId] = useState<MapId>(TRACK_MAPS[0].id);
+  const [previewMapId, setPreviewMapId] = useState<MapId>(TRACK_MAPS[0].id);
+  const [previewMode, setPreviewMode] = useState<'car' | 'map'>('car');
   const [selectedDifficulty, setSelectedDifficulty] = useState<number>(1);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [minimapGeo, setMinimapGeo] = useState<{ path: string; viewBox: string }>({
@@ -167,6 +169,8 @@ export default function App() {
   const [copiedCode, setCopiedCode] = useState(false);
 
   const activeMapSpec = getMapById(selectedMapId);
+  const previewMapSpec = getMapById(previewMapId);
+  const previewMapUnlocked = isMapUnlocked(previewMapSpec, effectiveXp);
   const previewCar = CAR_MODELS.find((m) => m.id === previewCarId) ?? selectedModel;
   const previewOwned = isCarOwned(previewCar, effectiveOwnedCars);
   const levelProgress = getLevelProgress(effectiveXp);
@@ -348,15 +352,24 @@ export default function App() {
       });
   }, [hud.phase, hud.finishSummary, saveRaceResult, activeRoom, user, difficultyState]);
 
+  const handleSwitchPreviewMode = (mode: 'car' | 'map') => {
+    setPreviewMode(mode);
+    engineRef.current?.setTitlePreviewMode(mode);
+  };
+
   const handleSelectLivery = (livery: CarLivery) => {
     setSelectedLivery(livery);
     engineRef.current?.setLivery(livery);
+    setPreviewMode('car');
+    engineRef.current?.setTitlePreviewMode('car');
   };
 
   const handleInspectOrSelectCar = (model: CarModelSpec) => {
     setPreviewCarId(model.id);
-    // Live-preview the car on the 3D sunset mountain road!
+    setPreviewMode('car');
+    // Switch live stage to dark studio turntable showcasing the selected car!
     engineRef.current?.setCarModel(model);
+    engineRef.current?.setTitlePreviewMode('car');
     const defaultLiv = CAR_LIVERIES.find((l) => l.id === model.defaultLiveryId);
     if (defaultLiv) {
       setSelectedLivery(defaultLiv);
@@ -380,15 +393,23 @@ export default function App() {
 
   const handleSelectMap = (mapId: MapId) => {
     const spec = getMapById(mapId);
-    if (!isMapUnlocked(spec, effectiveXp)) {
-      const need = Math.max(0, spec.unlockXp - effectiveXp);
-      showTempNotice(`Need ${need} more XP (${spec.unlockXp} total) to unlock ${spec.name}.`, 'amber');
-      return;
-    }
-    setSelectedMapId(mapId);
+    const unlocked = isMapUnlocked(spec, effectiveXp);
+    setPreviewMapId(mapId);
+    setPreviewMode('map');
     engineRef.current?.setMap(mapId);
+    engineRef.current?.setTitlePreviewMode('map');
     const mm = engineRef.current?.getTrackMinimapPath();
     if (mm) setMinimapGeo({ path: mm.path, viewBox: mm.viewBox });
+
+    if (unlocked) {
+      setSelectedMapId(mapId);
+    } else {
+      const need = Math.max(0, spec.unlockXp - effectiveXp);
+      showTempNotice(
+        `Live Demo: ${spec.name} (Need ${need} more XP to unlock for racing).`,
+        'amber',
+      );
+    }
   };
 
   const handleSelectDifficulty = (lvl: number) => {
@@ -431,7 +452,7 @@ export default function App() {
       setSocialModalOpen(true);
       return;
     }
-    // Always make sure the race uses an owned car (revert live shop preview if unbought)
+    // Always make sure the race uses an owned car & unlocked map (revert previews if needed)
     if (!isCarOwned(previewCar, effectiveOwnedCars)) {
       engineRef.current?.setCarModel(selectedModel);
       const fallbackLiv = CAR_LIVERIES.find((l) => l.id === selectedModel.defaultLiveryId);
@@ -440,6 +461,12 @@ export default function App() {
         engineRef.current?.setLivery(fallbackLiv);
       }
       setPreviewCarId(selectedModel.id);
+    }
+    if (previewMapId !== selectedMapId) {
+      engineRef.current?.setMap(selectedMapId);
+      setPreviewMapId(selectedMapId);
+      const mm = engineRef.current?.getTrackMinimapPath();
+      if (mm) setMinimapGeo({ path: mm.path, viewBox: mm.viewBox });
     }
     engineRef.current?.setDifficulty(
       selectedDifficulty,
@@ -458,21 +485,23 @@ export default function App() {
   const playerFinishEntry = hud.standings.find((s) => s.isPlayer);
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#0a080d] text-[#f8fafc]">
+    <div className="relative h-screen w-screen overflow-hidden bg-[#07070b] text-[#f8fafc]">
       {/* Dedicated WebGL Mount Container */}
       <div ref={mountRef} className="absolute inset-0 h-full w-full" />
 
       {/* ================================================================= */}
-      {/* DARK-STYLE LANDING HUB WITH 4 BOXES                               */}
+      {/* DARK-FIRST LANDING HUB WITH CAR SHOWROOM & MAP DEMO STAGE         */}
       {/* ================================================================= */}
       {hud.phase === 'title' && (
         <div className="fixed inset-0 z-20 flex flex-col justify-between overflow-y-auto p-3 sm:p-5 lg:overflow-hidden">
-          {/* Dark edge vignette leaving center car showcase vivid */}
+          {/* Subtle dark vignette keeping dark studio sleek & map demo vivid */}
           <div
-            className="pointer-events-none fixed inset-0"
+            className="pointer-events-none fixed inset-0 transition-opacity duration-300"
             style={{
               background:
-                'radial-gradient(circle at 50% 48%, rgba(10,8,13,0.06) 0%, rgba(10,8,13,0.55) 56%, rgba(10,8,13,0.88) 100%)',
+                previewMode === 'car'
+                  ? 'radial-gradient(circle at 50% 52%, rgba(7,7,11,0.0) 0%, rgba(7,7,11,0.38) 58%, rgba(7,7,11,0.88) 100%)'
+                  : 'radial-gradient(circle at 50% 48%, rgba(7,7,11,0.04) 0%, rgba(7,7,11,0.34) 56%, rgba(7,7,11,0.78) 100%)',
             }}
           />
 
@@ -745,6 +774,7 @@ export default function App() {
                 <div className="flex flex-col gap-1.5" role="radiogroup" aria-label="Track map">
                   {TRACK_MAPS.map((m) => {
                     const unlocked = isMapUnlocked(m, effectiveXp);
+                    const previewing = previewMode === 'map' && previewMapId === m.id;
                     const active = m.id === selectedMapId;
                     const xpPct = unlocked ? 100 : Math.min(100, Math.round((effectiveXp / Math.max(1, m.unlockXp)) * 100));
                     return (
@@ -752,14 +782,16 @@ export default function App() {
                         key={m.id}
                         type="button"
                         role="radio"
-                        aria-checked={active}
+                        aria-checked={previewing || active}
                         onClick={() => handleSelectMap(m.id)}
                         className={`relative overflow-hidden rounded-lg border px-2.5 py-1.5 text-left transition-colors ${
-                          active
+                          previewing
                             ? 'border-[#38bdf8] bg-[#10202e] text-[#f8fafc]'
-                            : unlocked
-                              ? 'border-white/10 bg-[#15111c] text-[#e2e8f0] hover:border-white/25'
-                              : 'border-white/8 bg-[#120e17] text-[#94a3b8]'
+                            : active
+                              ? 'border-[#38bdf8]/65 bg-[#0f1a24] text-[#f8fafc]'
+                              : unlocked
+                                ? 'border-white/10 bg-[#14141c] text-[#e2e8f0] hover:border-white/25'
+                                : 'border-white/8 bg-[#101016] text-[#94a3b8] hover:border-[#38bdf8]/35'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -803,16 +835,65 @@ export default function App() {
               </section>
             </div>
 
-            {/* CENTER OPEN WINDOW showing live 3D car & sunset mountains */}
-            <div className="hidden lg:flex flex-col items-center justify-end self-stretch pb-2 pointer-events-none">
-              <div className="rounded-lg border border-white/10 bg-[#0d0b10]/82 px-3.5 py-1.5 text-center">
-                <div className="font-display text-sm font-extrabold tracking-[0.08em] text-[#f8fafc] uppercase">
-                  {previewCar.name}
-                </div>
-                <div className="text-[10px] font-semibold tracking-[0.1em] text-[#fbbf24] uppercase">
-                  {previewCar.tagline} · {previewCar.displayTopKmh} km/h
-                  {!previewOwned ? ` · ${previewCar.coinPrice} Coins` : ''}
-                </div>
+            {/* CENTER OPEN STAGE: Toggle + Contextual Car Showcase or Map Demo info */}
+            <div className="flex flex-col items-center justify-between self-stretch py-1 pointer-events-none">
+              <div className="pointer-events-auto inline-flex items-center gap-1 rounded-lg border border-white/12 bg-[#0c0c12]/92 p-1 shadow-xl">
+                <button
+                  type="button"
+                  data-testid="preview-car-tab"
+                  onClick={() => handleSwitchPreviewMode('car')}
+                  className={`rounded-md px-3 py-1 text-[10px] font-extrabold tracking-[0.1em] uppercase transition-colors ${
+                    previewMode === 'car'
+                      ? 'bg-[#f59e0b] text-[#09090d]'
+                      : 'text-[#94a3b8] hover:text-white'
+                  }`}
+                >
+                  Car Studio
+                </button>
+                <button
+                  type="button"
+                  data-testid="preview-map-tab"
+                  onClick={() => handleSwitchPreviewMode('map')}
+                  className={`rounded-md px-3 py-1 text-[10px] font-extrabold tracking-[0.1em] uppercase transition-colors ${
+                    previewMode === 'map'
+                      ? 'bg-[#38bdf8] text-[#07121c]'
+                      : 'text-[#94a3b8] hover:text-white'
+                  }`}
+                >
+                  Map Demo
+                </button>
+              </div>
+
+              <div
+                data-testid="stage-caption"
+                className="mt-4 lg:mt-0 rounded-xl border border-white/12 bg-[#0b0b10]/90 px-4 py-2 text-center shadow-2xl"
+              >
+                {previewMode === 'car' ? (
+                  <>
+                    <div className="text-[9px] font-bold tracking-[0.16em] text-[#fbbf24] uppercase">
+                      Dark Studio · Car Showcase
+                    </div>
+                    <div className="font-display text-base font-extrabold tracking-[0.08em] text-[#f8fafc] uppercase">
+                      {previewCar.name}
+                    </div>
+                    <div className="text-[10px] font-semibold tracking-[0.08em] text-[#94a3b8] uppercase">
+                      {previewCar.tagline} · {previewCar.displayTopKmh} km/h
+                      {!previewOwned ? ` · ${previewCar.coinPrice} Coins` : ' · Ready'}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="text-[9px] font-bold tracking-[0.16em] text-[#38bdf8] uppercase">
+                      Live Demo Flythrough{!previewMapUnlocked ? ` · Locked (${previewMapSpec.unlockXp} XP)` : ''}
+                    </div>
+                    <div className="font-display text-base font-extrabold tracking-[0.08em] text-[#f8fafc] uppercase">
+                      {previewMapSpec.name}
+                    </div>
+                    <div className="text-[10px] font-semibold tracking-[0.08em] text-[#cbd5e1] uppercase">
+                      {previewMapSpec.lengthLabel} · {previewMapSpec.laps} Laps · {previewMapSpec.featureLabel}
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 

@@ -434,16 +434,16 @@ export function createCarModel(
   // Archetype-distinctive hood, roof & body signature details
   if (archetype === 'muscle') {
     // Raised V8 power-dome hood bulge + twin racing stripes
-    const domeGeo = track(new THREE.BoxGeometry(0.62, 0.08, 1.05));
+    const domeGeo = track(new THREE.BoxGeometry(0.62, 0.08, 0.96));
     const dome = new THREE.Mesh(domeGeo, carbonMat);
-    dome.position.set(0, 0.90, -1.42);
-    dome.rotation.x = 0.09;
+    dome.position.set(0, 0.925, -1.42);
+    dome.rotation.x = -0.15;
     bodyGroup.add(dome);
-    const twinGeo = track(new THREE.BoxGeometry(0.14, 0.016, 1.24));
+    const twinGeo = track(new THREE.BoxGeometry(0.14, 0.02, 1.04));
     for (const sx of [-0.22, 0.22]) {
       const st = new THREE.Mesh(twinGeo, accentMat);
-      st.position.set(sx, 0.89, -1.40);
-      st.rotation.x = 0.09;
+      st.position.set(sx, 0.915, -1.42);
+      st.rotation.x = -0.15;
       bodyGroup.add(st);
     }
   } else if (archetype === 'hyper') {
@@ -459,10 +459,10 @@ export function createCarModel(
     scoop.position.set(0, 1.20, 0.20);
     bodyGroup.add(scoop);
 
-    const stripeGeo = track(new THREE.BoxGeometry(0.14, 0.015, 1.22));
+    const stripeGeo = track(new THREE.BoxGeometry(0.16, 0.022, 0.94));
     const stripe = new THREE.Mesh(stripeGeo, accentMat);
-    stripe.position.set(0, 0.72, -1.46);
-    stripe.rotation.x = 0.16;
+    stripe.position.set(0, 0.725, -1.52);
+    stripe.rotation.x = -0.245;
     bodyGroup.add(stripe);
   } else if (archetype === 'rally') {
     // Rally roof air intake vent + quad amber/white auxiliary rally fog pod bar!
@@ -483,16 +483,16 @@ export function createCarModel(
     }
   } else if (archetype === 'gt3') {
     // Wide GT3 hood extractor vent + twin endurance stripes
-    const vent = new THREE.Mesh(track(new THREE.BoxGeometry(0.68, 0.04, 0.62)), carbonMat);
-    vent.position.set(0, 0.80, -1.48);
-    vent.rotation.x = 0.14;
+    const vent = new THREE.Mesh(track(new THREE.BoxGeometry(0.68, 0.04, 0.56)), carbonMat);
+    vent.position.set(0, 0.835, -1.48);
+    vent.rotation.x = -0.22;
     bodyGroup.add(vent);
 
-    const stripeGeo = track(new THREE.BoxGeometry(0.11, 0.015, 1.24));
+    const stripeGeo = track(new THREE.BoxGeometry(0.11, 0.022, 0.98));
     for (const sx of [-0.46, 0.46]) {
       const s = new THREE.Mesh(stripeGeo, accentMat);
-      s.position.set(sx, 0.78, -1.44);
-      s.rotation.x = 0.145;
+      s.position.set(sx, 0.805, -1.48);
+      s.rotation.x = -0.23;
       bodyGroup.add(s);
     }
 
@@ -506,10 +506,10 @@ export function createCarModel(
     }
   } else {
     // Classic GT single hood accent stripe
-    const stripeGeo = track(new THREE.BoxGeometry(0.18, 0.015, 1.18));
+    const stripeGeo = track(new THREE.BoxGeometry(0.20, 0.022, 0.98));
     const stripe = new THREE.Mesh(stripeGeo, accentMat);
-    stripe.position.set(0, 0.79, -1.42);
-    stripe.rotation.x = 0.145;
+    stripe.position.set(0, 0.825, -1.50);
+    stripe.rotation.x = -0.24;
     bodyGroup.add(stripe);
   }
 
@@ -699,13 +699,13 @@ export function createCarModel(
     }),
   );
   const headlightBeams: THREE.Mesh[] = [];
-  const hlY = archetype === 'hyper' ? 0.50 : archetype === 'muscle' ? 0.65 : archetype === 'rally' ? 0.65 : 0.56;
-  const hlZ = frontZ + 0.22;
+  const hlY = archetype === 'hyper' ? 0.54 : archetype === 'muscle' ? 0.69 : archetype === 'rally' ? 0.68 : 0.60;
+  const hlZ = frontZ + (archetype === 'rally' ? 0.14 : 0.15);
   for (const side of [-1, 1]) {
     const hl = new THREE.Mesh(hlGeo, headlightMat);
-    hl.position.set(side * 0.66, hlY, hlZ);
-    hl.rotation.y = side * -0.3;
-    hl.rotation.x = 0.25;
+    hl.position.set(side * 0.65, hlY, hlZ);
+    hl.rotation.y = side * -0.26;
+    hl.rotation.x = 0.32;
     bodyGroup.add(hl);
 
     const pool = new THREE.Mesh(poolGeo, poolMat);

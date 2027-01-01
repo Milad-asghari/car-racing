@@ -70,6 +70,8 @@ interface Particle {
   b: number;
 }
 
+export type TitlePreviewMode = 'car' | 'map';
+
 export interface RaceEngineController {
   startRace: (skipCountdown?: boolean, modeOverride?: RaceMode) => void;
   togglePause: () => void;
@@ -79,6 +81,7 @@ export interface RaceEngineController {
   setLivery: (livery: CarLivery) => void;
   setCarModel: (model: CarModelSpec) => void;
   setMap: (mapId: MapId) => void;
+  setTitlePreviewMode: (mode: TitlePreviewMode) => void;
   setDifficulty: (level: number, winsAtLevel: number) => void;
   setRaceMode: (mode: RaceMode) => void;
   setRemoteRacers: (racers: RemoteRacerState[]) => void;
@@ -126,6 +129,8 @@ export function createRaceEngine(
   let winsAtDifficulty = 0;
   let fallingHazardBanner: string | null = null;
   let fallRestartTimer = 0;
+  let titlePreviewMode: TitlePreviewMode = 'car';
+  let demoTrackS = 0;
 
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(activeMapSpec.theme.fogHex, activeMapSpec.theme.fogDensity);
@@ -184,6 +189,81 @@ export function createRaceEngine(
   rimLight.position.set(80, 45, 110);
   scene.add(rimLight);
 
+  // Dark Studio Showroom (active on title screen when previewing a car — dark by default!)
+  const SHOWROOM_BG = 0x050508;
+  const showroomGroup = new THREE.Group();
+  showroomGroup.visible = false;
+  scene.add(showroomGroup);
+
+  const srFloorGeo = new THREE.CircleGeometry(28, 48);
+  const srFloorMat = new THREE.MeshStandardMaterial({
+    color: 0x050508,
+    roughness: 0.28,
+    metalness: 0.68,
+  });
+  const srFloor = new THREE.Mesh(srFloorGeo, srFloorMat);
+  srFloor.rotation.x = -Math.PI / 2;
+  srFloor.position.y = -0.02;
+  srFloor.receiveShadow = true;
+  showroomGroup.add(srFloor);
+
+  const srPadGeo = new THREE.CylinderGeometry(4.1, 4.45, 0.14, 48);
+  const srPadMat = new THREE.MeshStandardMaterial({
+    color: 0x0c0c12,
+    roughness: 0.22,
+    metalness: 0.78,
+  });
+  const srPad = new THREE.Mesh(srPadGeo, srPadMat);
+  srPad.position.y = 0.07;
+  srPad.receiveShadow = true;
+  showroomGroup.add(srPad);
+
+  const srRingGeo = new THREE.RingGeometry(4.02, 4.12, 64);
+  const srRingMat = new THREE.MeshBasicMaterial({
+    color: 0xf59e0b,
+    transparent: true,
+    opacity: 0.78,
+    side: THREE.DoubleSide,
+  });
+  const srRing = new THREE.Mesh(srRingGeo, srRingMat);
+  srRing.rotation.x = -Math.PI / 2;
+  srRing.position.y = 0.145;
+  showroomGroup.add(srRing);
+
+  const srOuterRingGeo = new THREE.RingGeometry(4.82, 4.88, 64);
+  const srOuterRingMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.28,
+    side: THREE.DoubleSide,
+  });
+  const srOuterRing = new THREE.Mesh(srOuterRingGeo, srOuterRingMat);
+  srOuterRing.rotation.x = -Math.PI / 2;
+  srOuterRing.position.y = 0.01;
+  showroomGroup.add(srOuterRing);
+
+  const srTurntable = new THREE.Group();
+  srTurntable.position.y = 0.14;
+  showroomGroup.add(srTurntable);
+
+  // Crisp luxury dark-studio key & rim lighting so car clearcoat pops against obsidian dark floor
+  const srKeyLight = new THREE.DirectionalLight(0xfff1d6, 3.25);
+  srKeyLight.position.set(6, 8, 9);
+  showroomGroup.add(srKeyLight);
+
+  const srCoolRim = new THREE.DirectionalLight(0x38bdf8, 2.25);
+  srCoolRim.position.set(-7, 4.5, -5);
+  showroomGroup.add(srCoolRim);
+
+  const srWarmRim = new THREE.DirectionalLight(0xf59e0b, 1.55);
+  srWarmRim.position.set(8, 3.5, -5);
+  showroomGroup.add(srWarmRim);
+
+  const srHemi = new THREE.HemisphereLight(0x28354a, 0x040407, 0.65);
+  showroomGroup.add(srHemi);
+
+  let showroomCarRig: CarMeshRig | null = null;
+
   // Audio synthesizer
   const audio = new RaceAudioEngine();
 
@@ -210,6 +290,54 @@ export function createRaceEngine(
   let telemetryCallback: ((sample: PlayerTelemetrySample) => void) | null = null;
   let lastTelemetryEmit = 0;
 
+  function rebuildShowroomCar(): void {
+    if (showroomCarRig) {
+      srTurntable.remove(showroomCarRig.root);
+      showroomCarRig.dispose();
+    }
+    showroomCarRig = createCarModel(selectedLivery, textures.contactShadowMap, false, selectedModel.id);
+    showroomCarRig.root.position.set(0, 0, 0);
+    // Keep turntable crisp without faint additive light-pool rectangles on the dark pad
+    for (const beam of showroomCarRig.headlightBeams) {
+      beam.visible = false;
+    }
+    srTurntable.add(showroomCarRig.root);
+  }
+
+  function applySceneMode(): void {
+    const inDarkShowroom = phase === 'title' && titlePreviewMode === 'car';
+    showroomGroup.visible = inDarkShowroom;
+    world.group.visible = !inDarkShowroom;
+    sky.mesh.visible = !inDarkShowroom;
+    particlePoints.visible = !inDarkShowroom;
+    sunLight.visible = !inDarkShowroom;
+    hemiLight.visible = !inDarkShowroom;
+    rimLight.visible = !inDarkShowroom;
+
+    for (let i = 0; i < carRigs.length; i++) {
+      if (inDarkShowroom) {
+        carRigs[i].root.visible = false;
+      } else if (phase === 'title' && titlePreviewMode === 'map') {
+        carRigs[i].root.visible = false;
+      } else {
+        carRigs[i].root.visible = i === 0 || raceMode !== 'versus' || remoteEntries.size === 0;
+      }
+    }
+
+    if (inDarkShowroom) {
+      (scene.background as THREE.Color).setHex(SHOWROOM_BG);
+      (scene.fog as THREE.FogExp2).color.setHex(SHOWROOM_BG);
+      (scene.fog as THREE.FogExp2).density = 0.036;
+      scene.environmentIntensity = 0.72;
+      if (!showroomCarRig) rebuildShowroomCar();
+    } else {
+      (scene.background as THREE.Color).setHex(activeMapSpec.theme.fogHex);
+      (scene.fog as THREE.FogExp2).color.setHex(activeMapSpec.theme.fogHex);
+      (scene.fog as THREE.FogExp2).density = activeMapSpec.theme.fogDensity;
+      scene.environmentIntensity = 0.45;
+    }
+  }
+
   function rebuildPlayerRig(): void {
     const oldRig = carRigs[0];
     if (oldRig) {
@@ -227,6 +355,8 @@ export function createRaceEngine(
       cars[0].handlingMult = selectedModel.handlingMult;
       cars[0].nitroPower = selectedModel.nitroPower;
     }
+    rebuildShowroomCar();
+    applySceneMode();
     syncCarMeshes();
   }
 
@@ -696,6 +826,8 @@ export function createRaceEngine(
     const fwdZ = -Math.cos(p.yaw);
     _camCurrent.set(p.x - fwdX * 7.8, p.y + 3.15, p.z - fwdZ * 7.8);
     _lookCurrent.set(p.x + fwdX * 14, p.y + 1.45, p.z + fwdZ * 14);
+    camera.fov = 58;
+    camera.updateProjectionMatrix();
     camera.position.copy(_camCurrent);
     camera.lookAt(_lookCurrent);
   }
@@ -704,24 +836,37 @@ export function createRaceEngine(
     const player = cars[0];
 
     if (phase === 'title') {
-      // Centered hero showcase framing the GT car cleanly inside the open hub window
-      const orbit = worldTime * 0.18;
-      const angle = -0.34 + Math.sin(orbit) * 0.16;
-      const dist = 7.4 + Math.cos(orbit * 0.6) * 0.35;
-      const px = player.x;
-      const py = player.y;
-      const pz = player.z;
-      _camDesired.set(
-        px + Math.sin(angle) * dist,
-        py + 2.05 + Math.sin(orbit * 0.5) * 0.15,
-        pz + Math.cos(angle) * dist,
-      );
-      _camTarget.set(px + 0.15, py + 1.25, pz - 12.0);
+      if (titlePreviewMode === 'car') {
+        // Front three-quarter hero angle on load (cars face -Z, so Math.PI turns the nose toward +Z camera)
+        srTurntable.rotation.y = Math.PI - 0.56 + worldTime * 0.34;
+        _camDesired.set(0.0, 2.38, 9.35);
+        _camTarget.set(0.0, 0.38, 0.0);
+        const k = 1 - Math.exp(-5.0 * dt);
+        _camCurrent.lerp(_camDesired, k);
+        _lookCurrent.lerp(_camTarget, k);
+        camera.fov += (43 - camera.fov) * k;
+        camera.updateProjectionMatrix();
+        camera.position.copy(_camCurrent);
+        camera.lookAt(_lookCurrent);
+        return;
+      }
 
-      const k = 1 - Math.exp(-3.2 * dt);
+      // Live cinematic flythrough demo gliding along the selected map's real 3D circuit!
+      demoTrackS = (demoTrackS + dt * 44) % track.length;
+      const camSample = sampleTrackAt(track, demoTrackS);
+      const lookSample = sampleTrackAt(track, (demoTrackS + 34) % track.length);
+      const sway = Math.sin(worldTime * 0.45) * 3.8;
+      _camDesired.set(
+        camSample.pos.x + camSample.right.x * sway,
+        camSample.pos.y + 7.2 + Math.sin(worldTime * 0.6) * 0.8,
+        camSample.pos.z + camSample.right.z * sway,
+      );
+      _camTarget.set(lookSample.pos.x, lookSample.pos.y + 1.8, lookSample.pos.z);
+
+      const k = 1 - Math.exp(-3.6 * dt);
       _camCurrent.lerp(_camDesired, k);
       _lookCurrent.lerp(_camTarget, k);
-      camera.fov += (54 - camera.fov) * k;
+      camera.fov += (58 - camera.fov) * k;
       camera.updateProjectionMatrix();
       camera.position.copy(_camCurrent);
       camera.lookAt(_lookCurrent);
@@ -1065,12 +1210,13 @@ export function createRaceEngine(
       }
     } else {
       audio.updateContinuous(false, 1200, 0, 0, 0, false);
-      // Ambient golden motes floating across title / pause scene
-      if (phase === 'title' && Math.random() < 0.22) {
+      // Ambient golden motes only during live map demo flythrough
+      if (phase === 'title' && titlePreviewMode === 'map' && Math.random() < 0.25) {
+        const ms = sampleTrackAt(track, (demoTrackS + 26 + Math.random() * 20) % track.length);
         emitParticle(
-          player.x + (Math.random() - 0.5) * 24,
-          player.y + 0.8 + Math.random() * 6,
-          player.z - 4 + (Math.random() - 0.5) * 24,
+          ms.pos.x + (Math.random() - 0.5) * 26,
+          ms.pos.y + 1.2 + Math.random() * 6,
+          ms.pos.z + (Math.random() - 0.5) * 26,
           0.35,
           0.18,
           -0.25,
@@ -1119,7 +1265,9 @@ export function createRaceEngine(
       carRigs[i].root.visible = showAi;
     }
     setBodyState('playing');
+    applySceneMode();
     snapCameraToGameplay();
+    renderer.render(scene, camera);
     emitHud(true);
   }
 
@@ -1160,6 +1308,15 @@ export function createRaceEngine(
       carRigs[i].root.visible = true;
     }
     setBodyState('title');
+    titlePreviewMode = 'car';
+    applySceneMode();
+    _camCurrent.set(0.0, 2.38, 9.35);
+    _lookCurrent.set(0.0, 0.38, 0.0);
+    camera.fov = 43;
+    camera.updateProjectionMatrix();
+    camera.position.copy(_camCurrent);
+    camera.lookAt(_lookCurrent);
+    renderer.render(scene, camera);
     emitHud(true);
   }
 
@@ -1167,6 +1324,7 @@ export function createRaceEngine(
     selectedLivery = livery;
     if (cars[0]) cars[0].colorHex = livery.hex;
     if (carRigs[0]) carRigs[0].setLivery(livery);
+    if (showroomCarRig) showroomCarRig.setLivery(livery);
     emitHud(true);
   }
 
@@ -1176,41 +1334,78 @@ export function createRaceEngine(
     emitHud(true);
   }
 
-  function setMap(mapId: MapId): void {
-    if (mapId === activeMapId) return;
-    activeMapId = mapId;
-    activeMapSpec = getMapById(mapId);
-
-    // Swap terrain, road, ramps, pads & atmosphere cleanly
-    scene.remove(world.group);
-    world.dispose();
-
-    track = buildTrackData(480, activeMapId);
-    world = buildMountainWorld(track, textures, sky.sunDirection, activeMapSpec.theme);
-    scene.add(world.group);
-
-    sky.applyTheme(activeMapSpec.theme);
-    (scene.fog as THREE.FogExp2).color.setHex(activeMapSpec.theme.fogHex);
-    (scene.fog as THREE.FogExp2).density = activeMapSpec.theme.fogDensity;
-    (scene.background as THREE.Color).setHex(activeMapSpec.theme.fogHex);
-    sunLight.color.setHex(activeMapSpec.theme.sunLightHex);
-    sunLight.intensity = activeMapSpec.theme.sunLightIntensity;
-    hemiLight.color.setHex(activeMapSpec.theme.hemiSkyHex);
-    hemiLight.groundColor.setHex(activeMapSpec.theme.hemiGroundHex);
-    hemiLight.intensity = activeMapSpec.theme.hemiIntensity;
-    rimLight.color.setHex(activeMapSpec.theme.rimHex);
-
-    bestRecordTime = loadBestRecord(activeMapId);
-    rebuildMinimap();
-    initGrid();
+  function setTitlePreviewMode(mode: TitlePreviewMode): void {
+    titlePreviewMode = mode;
     if (phase === 'title') {
-      const p = cars[0];
-      camera.position.set(p.x - 3.3, p.y + 1.58, p.z + 5.6);
-      camera.lookAt(p.x + 0.6, p.y + 1.35, p.z - 16.0);
-      _camCurrent.copy(camera.position);
-      _lookCurrent.set(p.x + 0.6, p.y + 1.35, p.z - 16.0);
+      if (mode === 'car') {
+        applySceneMode();
+        _camCurrent.set(0.0, 2.38, 9.35);
+        _lookCurrent.set(0.0, 0.38, 0.0);
+        camera.fov = 43;
+        camera.updateProjectionMatrix();
+        camera.position.copy(_camCurrent);
+        camera.lookAt(_lookCurrent);
+      } else {
+        // Jump straight to a dramatic stretch just before the start gantry / first ramp or gap
+        demoTrackS = track.gaps.length > 0 ? Math.max(0, track.gaps[0].s - 110) : 12;
+        applySceneMode();
+        const camSample = sampleTrackAt(track, demoTrackS);
+        const lookSample = sampleTrackAt(track, (demoTrackS + 34) % track.length);
+        _camCurrent.set(camSample.pos.x, camSample.pos.y + 7.2, camSample.pos.z);
+        _lookCurrent.set(lookSample.pos.x, lookSample.pos.y + 1.8, lookSample.pos.z);
+        camera.fov = 58;
+        camera.updateProjectionMatrix();
+        camera.position.copy(_camCurrent);
+        camera.lookAt(_lookCurrent);
+      }
+      renderer.render(scene, camera);
+    }
+  }
+
+  function setMap(mapId: MapId): void {
+    if (mapId !== activeMapId) {
+      activeMapId = mapId;
+      activeMapSpec = getMapById(mapId);
+
+      // Swap terrain, road, ramps, pads & atmosphere cleanly
+      scene.remove(world.group);
+      world.dispose();
+
+      track = buildTrackData(480, activeMapId);
+      world = buildMountainWorld(track, textures, sky.sunDirection, activeMapSpec.theme);
+      scene.add(world.group);
+
+      sky.applyTheme(activeMapSpec.theme);
+      sunLight.color.setHex(activeMapSpec.theme.sunLightHex);
+      sunLight.intensity = activeMapSpec.theme.sunLightIntensity;
+      hemiLight.color.setHex(activeMapSpec.theme.hemiSkyHex);
+      hemiLight.groundColor.setHex(activeMapSpec.theme.hemiGroundHex);
+      hemiLight.intensity = activeMapSpec.theme.hemiIntensity;
+      rimLight.color.setHex(activeMapSpec.theme.rimHex);
+
+      bestRecordTime = loadBestRecord(activeMapId);
+      rebuildMinimap();
+      initGrid();
+    }
+
+    if (phase === 'title') {
+      if (titlePreviewMode === 'map') {
+        demoTrackS = track.gaps.length > 0 ? Math.max(0, track.gaps[0].s - 110) : 12;
+        const camSample = sampleTrackAt(track, demoTrackS);
+        const lookSample = sampleTrackAt(track, (demoTrackS + 34) % track.length);
+        _camCurrent.set(camSample.pos.x, camSample.pos.y + 7.2, camSample.pos.z);
+        _lookCurrent.set(lookSample.pos.x, lookSample.pos.y + 1.8, lookSample.pos.z);
+        camera.fov = 58;
+        camera.updateProjectionMatrix();
+        camera.position.copy(_camCurrent);
+        camera.lookAt(_lookCurrent);
+      }
+      applySceneMode();
+      renderer.render(scene, camera);
     } else {
+      applySceneMode();
       snapCameraToGameplay();
+      renderer.render(scene, camera);
     }
     emitHud(true);
   }
@@ -1295,16 +1490,20 @@ export function createRaceEngine(
     Object.assign(touchInput, patch);
   }
 
-  // Initialize scene & start loop
+  // Initialize scene & start loop (dark car studio showroom by default!)
   initGrid();
+  rebuildShowroomCar();
   setBodyState(autoStart ? 'playing' : 'title');
-  if (autoStart) snapCameraToGameplay();
-  else {
-    const p = cars[0];
-    camera.position.set(p.x - 2.4, p.y + 2.05, p.z + 7.1);
-    camera.lookAt(p.x + 0.15, p.y + 1.25, p.z - 12.0);
-    _camCurrent.copy(camera.position);
-    _lookCurrent.set(p.x + 0.15, p.y + 1.25, p.z - 12.0);
+  applySceneMode();
+  if (autoStart) {
+    snapCameraToGameplay();
+  } else {
+    _camCurrent.set(0.0, 2.38, 9.35);
+    _lookCurrent.set(0.0, 0.38, 0.0);
+    camera.fov = 43;
+    camera.updateProjectionMatrix();
+    camera.position.copy(_camCurrent);
+    camera.lookAt(_lookCurrent);
   }
 
   if (!isSoftwareGl) {
@@ -1370,6 +1569,7 @@ export function createRaceEngine(
     setLivery,
     setCarModel,
     setMap,
+    setTitlePreviewMode,
     setDifficulty,
     setRaceMode,
     setRemoteRacers,
@@ -1398,6 +1598,15 @@ export function createRaceEngine(
       world.dispose();
       textures.dispose();
       carRigs.forEach((r) => r.dispose());
+      showroomCarRig?.dispose();
+      srFloorGeo.dispose();
+      srFloorMat.dispose();
+      srPadGeo.dispose();
+      srPadMat.dispose();
+      srRingGeo.dispose();
+      srRingMat.dispose();
+      srOuterRingGeo.dispose();
+      srOuterRingMat.dispose();
       remoteEntries.forEach((e) => e.rig.dispose());
       remoteEntries.clear();
       partGeo.dispose();
