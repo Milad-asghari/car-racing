@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TrackData, sampleTrackAt } from './track';
+import { TrackData, isInsideGap, sampleTrackAt } from './track';
 import { ProceduralTextureSet } from './textures';
 import { MapThemePalette, TRACK_MAPS } from './types';
 
@@ -81,9 +81,10 @@ export function buildMountainWorld(
     coarseSamples.push(track.samples[i]);
   }
 
-  function nearestTrackInfo(x: number, z: number): { dist: number; roadY: number } {
+  function nearestTrackInfo(x: number, z: number): { dist: number; roadY: number; s: number } {
     let bestD2 = Infinity;
     let bestY = 18;
+    let bestS = 0;
     for (let i = 0; i < coarseSamples.length; i++) {
       const p = coarseSamples[i].pos;
       const dx = x - p.x;
@@ -92,13 +93,14 @@ export function buildMountainWorld(
       if (d2 < bestD2) {
         bestD2 = d2;
         bestY = p.y;
+        bestS = coarseSamples[i].s;
       }
     }
-    return { dist: Math.sqrt(bestD2), roadY: bestY };
+    return { dist: Math.sqrt(bestD2), roadY: bestY, s: bestS };
   }
 
   function terrainHeightAt(x: number, z: number): number {
-    const { dist, roadY } = nearestTrackInfo(x, z);
+    const { dist, roadY, s } = nearestTrackInfo(x, z);
 
     // Wide dramatic sunset valley vista straight north-west (-Z) so the blazing sun orb crowns the mountain pass!
     const relX = x - trackCenterX;
@@ -120,13 +122,13 @@ export function buildMountainWorld(
     const rightPeak = Math.exp(-((x - 165) * (x - 165) + (z + 100) * (z + 100)) / (115 * 115)) * 68;
 
     let rawY = 4.0 + baseHills + alpinePeaks * Math.min(1.0, outerRise * 0.8 + 0.14) + leftPeak + rightPeak;
-    // Lower the valley straight toward the blazing sun so players race directly into fiery alpenglow sky
     rawY -= sunsetNotch * 72 + startCorridor * 52;
 
-    // Smoothly carve the alpine roadbed beneath the tarmac so terrain never pokes through
-    const flatMargin = halfW + 2.4;
+    // Carve deep abyss under jump gaps so players look straight down into the canyon / magma fissure
+    const gap = isInsideGap(track, s, -3.5);
+    const flatMargin = halfW + 2.6;
     const blendZone = 26.0;
-    const targetBedY = roadY - 0.82;
+    const targetBedY = gap ? roadY - gap.depth : roadY - 0.82;
     if (dist <= flatMargin) {
       return targetBedY;
     }
@@ -161,7 +163,7 @@ export function buildMountainWorld(
     roadVerts.push(lx, ly, lz, rx, ry, rz);
     roadUvs.push(0, vCoord, 1, vCoord);
 
-    if (i < n) {
+    if (i < n && !isInsideGap(track, smp.s, -0.5)) {
       const a = i * 2;
       const b = a + 1;
       const c = a + 2;
@@ -228,7 +230,8 @@ export function buildMountainWorld(
       wallUvs.push(wu, 0, wu, 1.5);
     }
 
-    if (i < n) {
+    const inGap = isInsideGap(track, smp.s, -0.5);
+    if (i < n && !inGap) {
       for (let side = 0; side < 2; side++) {
         const base = i * 4 + side * 2;
         const next = base + 4;
@@ -241,7 +244,7 @@ export function buildMountainWorld(
     }
 
     // Add rumble curbing strips along moderate-to-sharp curves
-    if (i < n) {
+    if (i < n && !inGap) {
       const nextSmp = track.samples[(i + 1) % n];
       const absC = Math.abs(smp.curvature);
       if (absC > 0.008) {
@@ -338,7 +341,7 @@ export function buildMountainWorld(
       railVerts.push(bx, by + 0.36, bz);
       railVerts.push(bx, by + 0.76, bz);
     }
-    if (i < n) {
+    if (i < n && !isInsideGap(track, smp.s, -0.5)) {
       for (let side = 0; side < 2; side++) {
         const b = i * 4 + side * 2;
         const nx = b + 4;
@@ -388,6 +391,7 @@ export function buildMountainWorld(
   let pIdx = 0;
   for (let i = 0; i < n; i += postStep) {
     const smp = track.samples[i];
+    if (isInsideGap(track, smp.s, -0.5)) continue;
     const yaw = Math.atan2(-smp.tangent.x, -smp.tangent.z);
     for (const sign of [-1, 1]) {
       if (pIdx >= postCount) break;
@@ -827,35 +831,158 @@ export function buildMountainWorld(
   }
 
   // ---------------------------------------------------------------------------
-  // 11. Scenic Mountain Stone Rock Archway / Tunnel Section
+  // 11. Unique Map Signature Landmarks (Tunnel / Ice Arches / Speed Gates / Spires)
   // ---------------------------------------------------------------------------
-  const tunnelStartIdx = Math.floor(n * 0.44);
-  const tunnelLen = 14;
-  const archMat = reg(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: textures.rockMap,
-      bumpMap: textures.rockBump,
-      bumpScale: 0.35,
-      roughness: 0.9,
-      side: THREE.DoubleSide,
-    }),
-  );
-  const archRibGeo = reg(new THREE.TorusGeometry(halfW + 2.1, 1.35, 7, 14, Math.PI));
-  for (let k = 0; k < tunnelLen; k++) {
-    const ts = track.samples[(tunnelStartIdx + k) % n];
-    const tYaw = Math.atan2(-ts.tangent.x, -ts.tangent.z);
-    const rib = new THREE.Mesh(archRibGeo, archMat);
-    rib.position.set(ts.pos.x, ts.pos.y - 0.5, ts.pos.z);
-    rib.rotation.y = tYaw;
-    group.add(rib);
+  if (track.mapId === 'glacier-ridge') {
+    const iceArchMat = reg(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xbae6fd,
+        emissive: new THREE.Color(0x0284c7),
+        emissiveIntensity: 0.55,
+        roughness: 0.14,
+        metalness: 0.15,
+        transparent: true,
+        opacity: 0.78,
+        side: THREE.DoubleSide,
+      }),
+    );
+    const iceArchGeo = reg(new THREE.TorusGeometry(halfW + 1.8, 0.85, 6, 16, Math.PI));
+    for (const frac of [0.16, 0.36, 0.52, 0.74]) {
+      const ts = track.samples[Math.floor(n * frac) % n];
+      const arch = new THREE.Mesh(iceArchGeo, iceArchMat);
+      arch.position.set(ts.pos.x, ts.pos.y - 0.3, ts.pos.z);
+      arch.rotation.y = Math.atan2(-ts.tangent.x, -ts.tangent.z);
+      group.add(arch);
+    }
+  } else if (track.mapId === 'sunburst-sprint') {
+    const gateMat = reg(
+      new THREE.MeshStandardMaterial({
+        color: 0xf59e0b,
+        emissive: new THREE.Color(0xd97706),
+        emissiveIntensity: 0.75,
+        roughness: 0.3,
+        metalness: 0.65,
+      }),
+    );
+    const gateGeo = reg(new THREE.TorusGeometry(halfW + 1.5, 0.48, 6, 18, Math.PI));
+    for (const frac of [0.18, 0.42, 0.68]) {
+      const ts = track.samples[Math.floor(n * frac) % n];
+      const gate = new THREE.Mesh(gateGeo, gateMat);
+      gate.position.set(ts.pos.x, ts.pos.y - 0.2, ts.pos.z);
+      gate.rotation.y = Math.atan2(-ts.tangent.x, -ts.tangent.z);
+      group.add(gate);
+    }
+  } else if (track.mapId === 'volcanic-caldera') {
+    const spireGeo = reg(new THREE.ConeGeometry(2.6, 18, 5));
+    const spireMat = reg(
+      new THREE.MeshStandardMaterial({
+        color: 0x1e1819,
+        roughness: 0.92,
+        metalness: 0.1,
+        flatShading: true,
+      }),
+    );
+    for (let i = 16; i < n; i += 28) {
+      const ts = track.samples[i];
+      if (isInsideGap(track, ts.s, -12)) continue;
+      for (const side of [-1, 1]) {
+        const sp = new THREE.Mesh(spireGeo, spireMat);
+        sp.position.set(
+          ts.pos.x + ts.right.x * side * (halfW + 6.5),
+          ts.pos.y + 6.5,
+          ts.pos.z + ts.right.z * side * (halfW + 6.5),
+        );
+        sp.rotation.z = side * -0.14;
+        group.add(sp);
+      }
+    }
+  } else if (track.mapId === 'alpenglow-pass') {
+    const tunnelStartIdx = Math.floor(n * 0.44);
+    const tunnelLen = 14;
+    const archMat = reg(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: textures.rockMap,
+        bumpMap: textures.rockBump,
+        bumpScale: 0.35,
+        roughness: 0.9,
+        side: THREE.DoubleSide,
+      }),
+    );
+    const archRibGeo = reg(new THREE.TorusGeometry(halfW + 2.1, 1.35, 7, 14, Math.PI));
+    for (let k = 0; k < tunnelLen; k++) {
+      const ts = track.samples[(tunnelStartIdx + k) % n];
+      const tYaw = Math.atan2(-ts.tangent.x, -ts.tangent.z);
+      const rib = new THREE.Mesh(archRibGeo, archMat);
+      rib.position.set(ts.pos.x, ts.pos.y - 0.5, ts.pos.z);
+      rib.rotation.y = tYaw;
+      group.add(rib);
 
-    if (k % 3 === 0) {
-      // Warm amber tunnel ceiling lamp
-      const lightBar = new THREE.Mesh(reg(new THREE.BoxGeometry(1.6, 0.18, 0.45)), lampBulbMat);
-      lightBar.position.set(ts.pos.x, ts.pos.y + halfW + 0.1, ts.pos.z);
-      lightBar.rotation.y = tYaw;
-      group.add(lightBar);
+      if (k % 3 === 0) {
+        const lightBar = new THREE.Mesh(reg(new THREE.BoxGeometry(1.6, 0.18, 0.45)), lampBulbMat);
+        lightBar.position.set(ts.pos.x, ts.pos.y + halfW + 0.1, ts.pos.z);
+        lightBar.rotation.y = tYaw;
+        group.add(lightBar);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 11b. Jump Gap Abyss Hazards (glowing lava / canyon pit + hazard beacon bars)
+  // ---------------------------------------------------------------------------
+  const lavaMats: THREE.MeshStandardMaterial[] = [];
+  for (const gap of track.gaps) {
+    const centerSmp = sampleTrackAt(track, gap.s);
+    const gYaw = Math.atan2(-centerSmp.tangent.x, -centerSmp.tangent.z);
+    const isLava = gap.theme === 'lava';
+
+    // Glowing bottom pit floor
+    const pitMat = reg(
+      new THREE.MeshStandardMaterial({
+        color: isLava ? 0xff4500 : 0x26120c,
+        emissive: new THREE.Color(isLava ? 0xff3b00 : 0x451a03),
+        emissiveIntensity: isLava ? 2.1 : 0.45,
+        roughness: isLava ? 0.35 : 0.95,
+      }),
+    );
+    if (isLava) lavaMats.push(pitMat);
+    const pitGeo = reg(new THREE.PlaneGeometry(halfW * 2 + 24, gap.length + 14));
+    pitGeo.rotateX(-Math.PI / 2);
+    const pitMesh = new THREE.Mesh(pitGeo, pitMat);
+    pitMesh.position.set(centerSmp.pos.x, centerSmp.pos.y - Math.min(gap.depth - 6, 18), centerSmp.pos.z);
+    pitMesh.rotation.y = gYaw;
+    group.add(pitMesh);
+
+    // Bright hazard warning bars & edge beacons on both jump takeoff and landing lips
+    const hazardMat = reg(
+      new THREE.MeshStandardMaterial({
+        color: isLava ? 0xff6b2b : 0xfbbf24,
+        emissive: new THREE.Color(isLava ? 0xef4444 : 0xf59e0b),
+        emissiveIntensity: 1.6,
+        roughness: 0.25,
+      }),
+    );
+    const lipBarGeo = reg(new THREE.BoxGeometry(halfW * 2 + 1.0, 0.32, 0.9));
+    const beaconPoleGeo = reg(new THREE.CylinderGeometry(0.18, 0.24, 5.5, 6));
+    const beaconOrbGeo = reg(new THREE.SphereGeometry(0.65, 10, 8));
+    for (const edgeSign of [-1, 1]) {
+      const edgeSmp = sampleTrackAt(track, gap.s + edgeSign * gap.length * 0.5);
+      const eYaw = Math.atan2(-edgeSmp.tangent.x, -edgeSmp.tangent.z);
+      const lipBar = new THREE.Mesh(lipBarGeo, hazardMat);
+      lipBar.position.set(edgeSmp.pos.x, edgeSmp.pos.y - 0.1, edgeSmp.pos.z);
+      lipBar.rotation.y = eYaw;
+      group.add(lipBar);
+
+      for (const side of [-1, 1]) {
+        const bx = edgeSmp.pos.x + edgeSmp.right.x * side * (halfW + 0.85);
+        const bz = edgeSmp.pos.z + edgeSmp.right.z * side * (halfW + 0.85);
+        const pole = new THREE.Mesh(beaconPoleGeo, trussMat);
+        pole.position.set(bx, edgeSmp.pos.y + 2.6, bz);
+        group.add(pole);
+        const orb = new THREE.Mesh(beaconOrbGeo, hazardMat);
+        orb.position.set(bx, edgeSmp.pos.y + 5.7, bz);
+        group.add(orb);
+      }
     }
   }
 
@@ -1100,6 +1227,9 @@ export function buildMountainWorld(
       // Animate forward-scrolling electric cyan chevrons on nitro boost pads
       nitroPadTex.offset.y = -(time * 1.45) % 1;
       nitroPadMat.emissiveIntensity = 1.65 + Math.sin(time * 5.2) * 0.35;
+      for (const lm of lavaMats) {
+        lm.emissiveIntensity = 1.85 + Math.sin(time * 3.4) * 0.45;
+      }
     },
     dispose() {
       disposables.forEach((d) => d.dispose());

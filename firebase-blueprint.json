@@ -86,7 +86,7 @@
       "properties": {
         "hostUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "inviteCode": { "type": "string", "minLength": 6, "maxLength": 8, "pattern": "^[A-Z0-9]+$" },
-        "mapId": { "type": "string", "enum": ["alpenglow-pass", "redrock-canyon", "glacier-ridge", "volcanic-caldera"] },
+        "mapId": { "type": "string", "enum": ["alpenglow-pass", "sunburst-sprint", "redrock-canyon", "glacier-ridge", "volcanic-caldera"] },
         "mode": { "type": "string", "enum": ["versus", "coop"] },
         "status": { "type": "string", "enum": ["waiting", "countdown", "racing", "finished"] },
         "memberUids": { "type": "array" },

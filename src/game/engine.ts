@@ -23,13 +23,13 @@ import {
 import { TrackData, buildTrackData, sampleTrackAt } from './track';
 import {
   CarState,
-  TOTAL_LAPS,
   computeAiInput,
   createCarAtGrid,
   resolveCarCollisions,
   sortStandings,
   stepCarPhysics,
 } from './physics';
+import { computeAiDifficultyTuning } from './progression';
 import { createProceduralTextures } from './textures';
 import { createSunsetSky } from './sky';
 import { CarMeshRig, createCarModel } from './carModel';
@@ -79,6 +79,7 @@ export interface RaceEngineController {
   setLivery: (livery: CarLivery) => void;
   setCarModel: (model: CarModelSpec) => void;
   setMap: (mapId: MapId) => void;
+  setDifficulty: (level: number, winsAtLevel: number) => void;
   setRaceMode: (mode: RaceMode) => void;
   setRemoteRacers: (racers: RemoteRacerState[]) => void;
   setTelemetryCallback: (cb: ((sample: PlayerTelemetrySample) => void) | null) => void;
@@ -121,6 +122,10 @@ export function createRaceEngine(
   let activeMapId: MapId = initialMapId;
   let activeMapSpec = getMapById(activeMapId);
   let raceMode: RaceMode = 'solo';
+  let difficultyLevel = 1;
+  let winsAtDifficulty = 0;
+  let fallingHazardBanner: string | null = null;
+  let fallRestartTimer = 0;
 
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(activeMapSpec.theme.fogHex, activeMapSpec.theme.fogDensity);
@@ -236,11 +241,12 @@ export function createRaceEngine(
         carRigs.push(rig);
       }
     }
+    const tuning = computeAiDifficultyTuning(difficultyLevel, winsAtDifficulty);
     cars = [
       createCarAtGrid(track, 'player', 'You', true, selectedLivery.hex, 0, 1.0, selectedModel),
-      createCarAtGrid(track, 'ai-1', AI_NAMES[0], false, AI_LIVERIES[0].hex, 1, 0.99, aiModels[0]),
-      createCarAtGrid(track, 'ai-2', AI_NAMES[1], false, AI_LIVERIES[1].hex, 2, 0.96, aiModels[1]),
-      createCarAtGrid(track, 'ai-3', AI_NAMES[2], false, AI_LIVERIES[2].hex, 3, 0.93, aiModels[2]),
+      createCarAtGrid(track, 'ai-1', AI_NAMES[0], false, AI_LIVERIES[0].hex, 1, tuning.aiSkillMult, aiModels[0]),
+      createCarAtGrid(track, 'ai-2', AI_NAMES[1], false, AI_LIVERIES[1].hex, 2, tuning.aiSkillMult * 0.97, aiModels[1]),
+      createCarAtGrid(track, 'ai-3', AI_NAMES[2], false, AI_LIVERIES[2].hex, 3, tuning.aiSkillMult * 0.94, aiModels[2]),
     ];
     carRigs[0].setLivery(selectedLivery);
     syncCarMeshes();
@@ -403,7 +409,7 @@ export function createRaceEngine(
   let phase: GamePhase = autoStart ? 'playing' : 'title';
   let cameraMode: CameraMode = 'chase';
   let raceTime = 0;
-  let countdownTimer = autoStart ? 0 : 3.2;
+  let countdownTimer = autoStart ? 0 : 3.0;
   let lastBeepStep = 4;
   let worldTime = 0;
   let trauma = 0;
@@ -640,7 +646,7 @@ export function createRaceEngine(
 
     const cdDisplay =
       phase === 'playing' && countdownTimer > 0.05
-        ? Math.ceil(countdownTimer)
+        ? Math.min(3, Math.ceil(countdownTimer))
         : phase === 'playing' && raceTime < 0.7 && !autoStart
           ? 0
           : -1;
@@ -649,6 +655,7 @@ export function createRaceEngine(
       phase,
       mapId: activeMapId,
       raceMode,
+      difficultyLevel,
       countdown: cdDisplay,
       speedKmh: Math.max(0, Math.round(Math.abs(player.speed) * 3.6)),
       rpm: Math.round(player.rpm),
@@ -659,10 +666,11 @@ export function createRaceEngine(
       airborne: player.airborne,
       drifting: player.drifting,
       wrongWay: player.wrongWay,
+      fallingHazard: fallingHazardBanner ?? (player.fallingIntoGap ? player.fallHazardLabel : null),
       position: playerPos,
       totalRacers: combined.length,
-      lap: Math.min(TOTAL_LAPS, player.lap),
-      totalLaps: TOTAL_LAPS,
+      lap: Math.min(activeMapSpec.laps, player.lap),
+      totalLaps: activeMapSpec.laps,
       raceTime,
       currentLapTime: player.currentLapTime,
       bestLapTime: player.bestLapTime,
@@ -696,19 +704,19 @@ export function createRaceEngine(
     const player = cars[0];
 
     if (phase === 'title') {
-      // Sweeping hero low-angle orbit framing the player's front-row GT coupe & blazing sunset peaks
-      const orbit = worldTime * 0.2;
-      const angle = -0.52 + Math.sin(orbit) * 0.26;
-      const dist = 6.2 + Math.cos(orbit * 0.7) * 0.45;
+      // Centered hero showcase framing the GT car cleanly inside the open hub window
+      const orbit = worldTime * 0.18;
+      const angle = -0.34 + Math.sin(orbit) * 0.16;
+      const dist = 7.4 + Math.cos(orbit * 0.6) * 0.35;
       const px = player.x;
       const py = player.y;
       const pz = player.z;
       _camDesired.set(
         px + Math.sin(angle) * dist,
-        py + 1.55 + Math.sin(orbit * 0.5) * 0.2,
+        py + 2.05 + Math.sin(orbit * 0.5) * 0.15,
         pz + Math.cos(angle) * dist,
       );
-      _camTarget.set(px + 0.6, py + 1.35, pz - 16.0);
+      _camTarget.set(px + 0.15, py + 1.25, pz - 12.0);
 
       const k = 1 - Math.exp(-3.2 * dt);
       _camCurrent.lerp(_camDesired, k);
@@ -783,7 +791,14 @@ export function createRaceEngine(
     const player = cars[0];
 
     if (phase === 'playing') {
-      if (countdownTimer > 0) {
+      if (fallRestartTimer > 0) {
+        fallRestartTimer = Math.max(0, fallRestartTimer - dt);
+        audio.updateContinuous(false, 1200, 0, 0, 0, false);
+        if (fallRestartTimer === 0) {
+          fallingHazardBanner = null;
+          restartRace();
+        }
+      } else if (countdownTimer > 0) {
         countdownTimer = Math.max(0, countdownTimer - dt);
         const step = Math.ceil(countdownTimer);
         if (step < lastBeepStep && step >= 1) {
@@ -800,9 +815,22 @@ export function createRaceEngine(
       } else {
         raceTime += dt;
         const playerInput = readInput();
+        const tuning = computeAiDifficultyTuning(difficultyLevel, winsAtDifficulty);
 
         // Advance player car
-        stepCarPhysics(player, playerInput, { track, raceTime, dt });
+        stepCarPhysics(player, playerInput, { track, raceTime, dt, totalLaps: activeMapSpec.laps });
+
+        if (player.fallingIntoGap && !fallingHazardBanner) {
+          fallingHazardBanner = player.fallHazardLabel ?? 'Canyon Abyss';
+          emitHud(true);
+        }
+        if (player.fellInGap) {
+          trauma = 1;
+          audio.playImpact(0.95);
+          fallingHazardBanner = player.fallHazardLabel ?? 'Canyon Abyss';
+          fallRestartTimer = 0.72;
+          emitHud(true);
+        }
 
         // Track airtime jumps & drift seconds for XP style rewards
         if (player.airborne && !prevAirborne) airCount += 1;
@@ -815,8 +843,21 @@ export function createRaceEngine(
           carRigs[i].root.visible = showAi;
           if (!showAi) continue;
           const ai = cars[i];
-          const aiInput = computeAiInput(ai, cars, track, dt, player.totalProgress);
-          stepCarPhysics(ai, aiInput, { track, raceTime, dt, playerProgress: player.totalProgress });
+          const aiInput = computeAiInput(
+            ai,
+            cars,
+            track,
+            dt,
+            player.totalProgress,
+            tuning.rubberBandStrength,
+          );
+          stepCarPhysics(ai, aiInput, {
+            track,
+            raceTime,
+            dt,
+            playerProgress: player.totalProgress,
+            totalLaps: activeMapSpec.laps,
+          });
         }
 
         if (showAi) {
@@ -1005,6 +1046,7 @@ export function createRaceEngine(
           finishSummary = {
             mapId: activeMapId,
             mode: raceMode,
+            difficultyLevel,
             position: snapForRank.position,
             totalRacers: snapForRank.totalRacers,
             totalTime: player.finishTime,
@@ -1065,8 +1107,10 @@ export function createRaceEngine(
     airCount = 0;
     prevAirborne = false;
     driftTime = 0;
+    fallingHazardBanner = null;
+    fallRestartTimer = 0;
     finishSummary = null;
-    countdownTimer = skipCountdown ? 0 : 3.2;
+    countdownTimer = skipCountdown ? 0 : 3.0;
     lastBeepStep = 4;
     trauma = 0;
     initGrid();
@@ -1108,6 +1152,8 @@ export function createRaceEngine(
     audio.updateContinuous(false, 1200, 0, 0, 0, false);
     raceTime = 0;
     countdownTimer = 0;
+    fallingHazardBanner = null;
+    fallRestartTimer = 0;
     finishSummary = null;
     initGrid();
     for (let i = 1; i < carRigs.length; i++) {
@@ -1166,6 +1212,13 @@ export function createRaceEngine(
     } else {
       snapCameraToGameplay();
     }
+    emitHud(true);
+  }
+
+  function setDifficulty(level: number, winsAtLevel: number): void {
+    difficultyLevel = Math.max(1, Math.min(20, Math.floor(level)));
+    winsAtDifficulty = Math.max(0, Math.min(10, Math.floor(winsAtLevel)));
+    initGrid();
     emitHud(true);
   }
 
@@ -1248,10 +1301,10 @@ export function createRaceEngine(
   if (autoStart) snapCameraToGameplay();
   else {
     const p = cars[0];
-    camera.position.set(p.x - 3.3, p.y + 1.58, p.z + 5.6);
-    camera.lookAt(p.x + 0.6, p.y + 1.35, p.z - 16.0);
+    camera.position.set(p.x - 2.4, p.y + 2.05, p.z + 7.1);
+    camera.lookAt(p.x + 0.15, p.y + 1.25, p.z - 12.0);
     _camCurrent.copy(camera.position);
-    _lookCurrent.set(p.x + 0.6, p.y + 1.35, p.z - 16.0);
+    _lookCurrent.set(p.x + 0.15, p.y + 1.25, p.z - 12.0);
   }
 
   if (!isSoftwareGl) {
@@ -1317,6 +1370,7 @@ export function createRaceEngine(
     setLivery,
     setCarModel,
     setMap,
+    setDifficulty,
     setRaceMode,
     setRemoteRacers,
     setTelemetryCallback,

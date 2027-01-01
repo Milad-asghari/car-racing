@@ -142,7 +142,7 @@ service cloud.firestore {
       ])
       && isValidId(data.hostUid)
       && isValidCode(data.inviteCode, 6, 8)
-      && data.mapId in ['alpenglow-pass', 'redrock-canyon', 'glacier-ridge', 'volcanic-caldera']
+      && data.mapId in ['alpenglow-pass', 'sunburst-sprint', 'redrock-canyon', 'glacier-ridge', 'volcanic-caldera']
       && data.mode in ['versus', 'coop']
       && data.status in ['waiting', 'countdown', 'racing', 'finished']
       && data.memberUids is list

@@ -19,9 +19,9 @@ import {
 import { CarArchetype, MapId, RaceMode, RemoteRacerState } from '../game/types';
 import {
   generateCode,
+  getFreeStarterCarIds,
   getLevelFromXp,
   getPairId,
-  getUnlockedCarIdsForLevel,
   normalizeCode,
 } from '../game/progression';
 import { OperationType, db, handleFirestoreError } from './config';
@@ -162,6 +162,7 @@ export async function recordRaceProgress(
     won: boolean;
     mapId: MapId;
     finishTime: number;
+    ownedCars?: string[];
   },
 ): Promise<UserProfile> {
   const clampedDelta = Math.max(0, Math.min(2500, Math.round(params.xpEarned)));
@@ -170,8 +171,9 @@ export async function recordRaceProgress(
   const nextWins = profile.wins + (params.won ? 1 : 0);
   const nextRaces = profile.racesPlayed + 1;
   const unlockedSet = new Set<string>([
+    ...getFreeStarterCarIds(),
     ...profile.unlockedCars,
-    ...getUnlockedCarIdsForLevel(nextLevel),
+    ...(params.ownedCars ?? []),
   ]);
   const nextUnlocked = Array.from(unlockedSet).slice(0, 12);
 

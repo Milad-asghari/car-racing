@@ -2,7 +2,12 @@ export type GamePhase = 'title' | 'playing' | 'paused' | 'gameover';
 
 export type CameraMode = 'chase' | 'far' | 'hood';
 
-export type MapId = 'alpenglow-pass' | 'redrock-canyon' | 'glacier-ridge' | 'volcanic-caldera';
+export type MapId =
+  | 'alpenglow-pass'
+  | 'sunburst-sprint'
+  | 'redrock-canyon'
+  | 'glacier-ridge'
+  | 'volcanic-caldera';
 
 export type RaceMode = 'solo' | 'versus' | 'coop';
 
@@ -136,6 +141,7 @@ export interface CarModelSpec {
   displayTopKmh: number;
   defaultLiveryId: string;
   freeStarter: boolean;
+  coinPrice: number;
   unlockLevel: number;
   unlockXp: number;
   stats: {
@@ -158,6 +164,7 @@ export const CAR_MODELS: CarModelSpec[] = [
     displayTopKmh: 240,
     defaultLiveryId: 'crimson',
     freeStarter: true,
+    coinPrice: 0,
     unlockLevel: 1,
     unlockXp: 0,
     stats: { speed: 74, accel: 76, grip: 82 },
@@ -174,6 +181,7 @@ export const CAR_MODELS: CarModelSpec[] = [
     displayTopKmh: 226,
     defaultLiveryId: 'pine',
     freeStarter: true,
+    coinPrice: 0,
     unlockLevel: 1,
     unlockXp: 0,
     stats: { speed: 65, accel: 82, grip: 96 },
@@ -190,6 +198,7 @@ export const CAR_MODELS: CarModelSpec[] = [
     displayTopKmh: 262,
     defaultLiveryId: 'amber',
     freeStarter: false,
+    coinPrice: 450,
     unlockLevel: 2,
     unlockXp: 250,
     stats: { speed: 86, accel: 90, grip: 68 },
@@ -206,6 +215,7 @@ export const CAR_MODELS: CarModelSpec[] = [
     displayTopKmh: 278,
     defaultLiveryId: 'midnight',
     freeStarter: false,
+    coinPrice: 1200,
     unlockLevel: 3,
     unlockXp: 600,
     stats: { speed: 92, accel: 92, grip: 94 },
@@ -222,6 +232,7 @@ export const CAR_MODELS: CarModelSpec[] = [
     displayTopKmh: 292,
     defaultLiveryId: 'glacier',
     freeStarter: false,
+    coinPrice: 2400,
     unlockLevel: 4,
     unlockXp: 1050,
     stats: { speed: 98, accel: 94, grip: 88 },
@@ -268,11 +279,17 @@ export interface TrackMapSpec {
   name: string;
   subtitle: string;
   difficulty: 'Easy' | 'Medium' | 'Hard' | 'Expert';
+  lengthCategory: 'Short' | 'Medium' | 'Long' | 'Endurance';
   lengthLabel: string;
+  laps: number;
+  featureLabel: string;
+  hasJumpGaps: boolean;
   unlockLevel: number;
+  unlockXp: number;
   accentHex: string;
   swatchHex: string;
   xpBonus: number;
+  coinBonus: number;
   theme: MapThemePalette;
 }
 
@@ -282,11 +299,17 @@ export const TRACK_MAPS: TrackMapSpec[] = [
     name: 'Alpenglow Pass',
     subtitle: 'Sunset Alpine Circuit',
     difficulty: 'Easy',
+    lengthCategory: 'Medium',
     lengthLabel: '1,278 m',
+    laps: 3,
+    featureLabel: 'Rock Tunnel · Ramps',
+    hasJumpGaps: false,
     unlockLevel: 1,
+    unlockXp: 0,
     accentHex: '#f5b26b',
     swatchHex: '#d96926',
     xpBonus: 0,
+    coinBonus: 0,
     theme: {
       fogHex: 0x9b4d38,
       fogDensity: 0.00145,
@@ -323,15 +346,72 @@ export const TRACK_MAPS: TrackMapSpec[] = [
     },
   },
   {
+    id: 'sunburst-sprint',
+    name: 'Sunburst Sprint',
+    subtitle: 'Short Golden Speed Loop',
+    difficulty: 'Easy',
+    lengthCategory: 'Short',
+    lengthLabel: '860 m',
+    laps: 3,
+    featureLabel: 'Fast Short · Double Ramps',
+    hasJumpGaps: false,
+    unlockLevel: 2,
+    unlockXp: 250,
+    accentHex: '#fcd34d',
+    swatchHex: '#eab308',
+    xpBonus: 25,
+    coinBonus: 45,
+    theme: {
+      fogHex: 0xa35a36,
+      fogDensity: 0.00135,
+      zenith: [0.10, 0.17, 0.34],
+      upper: [0.28, 0.25, 0.42],
+      mid: [0.82, 0.45, 0.30],
+      horiz: [1.0, 0.74, 0.36],
+      ground: [0.28, 0.18, 0.14],
+      sunColor: [1.0, 0.85, 0.50],
+      sunGlow: [1.0, 0.62, 0.24],
+      cloudShadow: [0.32, 0.22, 0.30],
+      cloudLit: [1.0, 0.72, 0.38],
+      sunLightHex: 0xffbf5e,
+      sunLightIntensity: 3.4,
+      hemiSkyHex: 0x8ea4d2,
+      hemiGroundHex: 0x452c1a,
+      hemiIntensity: 0.82,
+      rimHex: 0xfbbf24,
+      grassHex: 0x26331b,
+      screeHex: 0x5c4632,
+      cliffHex: 0x3b2f28,
+      snowHex: 0xe6c8a0,
+      ringBaseHex: 0x252034,
+      ringPeakHex: 0xc97b42,
+      lakeHex: 0x1d4e68,
+      treeHue: 0.28,
+      treeSat: 0.35,
+      treeLight: 0.09,
+      showTrees: true,
+      roadTintHex: 0xf5efe6,
+      rockTintHex: 0x9c826b,
+      lampEmissiveHex: 0xfde047,
+      padEmissiveHex: 0x22d3ee,
+    },
+  },
+  {
     id: 'redrock-canyon',
     name: 'Redrock Canyon',
-    subtitle: 'High-Speed Copper Mesas',
+    subtitle: 'Copper Mesas & Abyss',
     difficulty: 'Medium',
-    lengthLabel: '1,490 m',
-    unlockLevel: 1,
+    lengthCategory: 'Medium',
+    lengthLabel: '1,510 m',
+    laps: 3,
+    featureLabel: 'Jump Gap · Restart on Fall',
+    hasJumpGaps: true,
+    unlockLevel: 3,
+    unlockXp: 550,
     accentHex: '#fb923c',
     swatchHex: '#b45309',
-    xpBonus: 40,
+    xpBonus: 55,
+    coinBonus: 90,
     theme: {
       fogHex: 0xb0532c,
       fogDensity: 0.00135,
@@ -370,16 +450,22 @@ export const TRACK_MAPS: TrackMapSpec[] = [
   {
     id: 'glacier-ridge',
     name: 'Glacier Ridge',
-    subtitle: 'Alpine Twilight Snow',
+    subtitle: 'Long Twilight Snow Pass',
     difficulty: 'Hard',
-    lengthLabel: '1,540 m',
-    unlockLevel: 2,
+    lengthCategory: 'Long',
+    lengthLabel: '1,960 m',
+    laps: 2,
+    featureLabel: 'Long · Ice Arches & Ramps',
+    hasJumpGaps: false,
+    unlockLevel: 4,
+    unlockXp: 1000,
     accentHex: '#7dd3fc',
     swatchHex: '#0284c7',
-    xpBonus: 85,
+    xpBonus: 100,
+    coinBonus: 150,
     theme: {
       fogHex: 0x3c527a,
-      fogDensity: 0.0014,
+      fogDensity: 0.00125,
       zenith: [0.05, 0.09, 0.24],
       upper: [0.16, 0.24, 0.44],
       mid: [0.44, 0.50, 0.70],
@@ -415,16 +501,22 @@ export const TRACK_MAPS: TrackMapSpec[] = [
   {
     id: 'volcanic-caldera',
     name: 'Caldera Crown',
-    subtitle: 'Ember Ridge Night Run',
+    subtitle: 'Endurance Lava Fissures',
     difficulty: 'Expert',
-    lengthLabel: '1,620 m',
-    unlockLevel: 3,
+    lengthCategory: 'Endurance',
+    lengthLabel: '2,320 m',
+    laps: 2,
+    featureLabel: '2x Lava Gaps · Restart on Fall',
+    hasJumpGaps: true,
+    unlockLevel: 5,
+    unlockXp: 1650,
     accentHex: '#f87171',
     swatchHex: '#b91c1c',
-    xpBonus: 140,
+    xpBonus: 165,
+    coinBonus: 260,
     theme: {
       fogHex: 0x471a19,
-      fogDensity: 0.0016,
+      fogDensity: 0.00145,
       zenith: [0.04, 0.04, 0.08],
       upper: [0.18, 0.07, 0.10],
       mid: [0.54, 0.14, 0.12],
@@ -494,6 +586,7 @@ export interface PlayerTelemetrySample {
 export interface RaceFinishSummary {
   mapId: MapId;
   mode: RaceMode;
+  difficultyLevel: number;
   position: number;
   totalRacers: number;
   totalTime: number;
@@ -508,6 +601,7 @@ export interface HudSnapshot {
   phase: GamePhase;
   mapId: MapId;
   raceMode: RaceMode;
+  difficultyLevel: number;
   countdown: number; // 3, 2, 1, 0 (GO!), -1 (hidden)
   speedKmh: number;
   rpm: number; // 1000..8500
@@ -518,9 +612,10 @@ export interface HudSnapshot {
   airborne: boolean;
   drifting: boolean;
   wrongWay: boolean;
+  fallingHazard: string | null;
   position: number; // 1..4+
   totalRacers: number;
-  lap: number; // 1..3
+  lap: number; // 1..totalLaps
   totalLaps: number;
   raceTime: number;
   currentLapTime: number;

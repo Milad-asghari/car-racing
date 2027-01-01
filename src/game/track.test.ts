@@ -11,10 +11,11 @@ import {
 
 const track = buildTrackData(480);
 
-test('track builds a closed, non-degenerate mountain circuit', () => {
+test('track builds a closed, non-degenerate widened mountain circuit', () => {
   assert.equal(track.samples.length, 480);
   assert.ok(track.length > 1000 && track.length < 2500, `Expected length 1000..2500m, got ${track.length}`);
   assert.equal(track.halfWidth, ROAD_HALF_WIDTH);
+  assert.ok(track.halfWidth >= 9.0, `Expected widened road halfWidth >= 9.0m, got ${track.halfWidth}`);
 
   const first = sampleTrackAt(track, 0);
   const almostEnd = sampleTrackAt(track, track.length - 0.1);
@@ -55,17 +56,36 @@ test('wrapS and signedTrackDelta wrap cleanly around loop seam', () => {
   assert.equal(signedTrackDelta(5, 95, 100), -10);
 });
 
-test('all four circuit maps build valid closed loops with ramps and nitro pads', async () => {
+test('all five diverse maps build valid loops with varied lengths and gap launch ramps', async () => {
   const { TRACK_MAPS } = await import('./types');
+  assert.equal(TRACK_MAPS.length, 5);
+  let hasShort = false;
+  let hasLong = false;
+
   for (const mapSpec of TRACK_MAPS) {
     const t = buildTrackData(480, mapSpec.id);
     assert.equal(t.samples.length, 480);
-    assert.ok(t.length > 1000 && t.length < 2800, `Unexpected length for ${mapSpec.id}: ${t.length}`);
-    assert.ok(t.ramps.length >= 4, `Expected >=4 ramps on ${mapSpec.id}`);
-    assert.ok(t.nitroPads.length >= 5, `Expected >=5 nitro pads on ${mapSpec.id}`);
+    assert.ok(t.halfWidth >= 9.0, `Expected widened road on ${mapSpec.id}`);
+    assert.ok(t.ramps.length >= 2, `Expected ramps on ${mapSpec.id}`);
+    assert.ok(t.nitroPads.length >= 4, `Expected nitro pads on ${mapSpec.id}`);
+
+    if (t.length < 1000) hasShort = true;
+    if (t.length > 1800) hasLong = true;
+
+    if (mapSpec.hasJumpGaps) {
+      assert.ok(t.gaps.length >= 1, `Expected jump gap(s) on ${mapSpec.id}`);
+      for (const gap of t.gaps) {
+        const launch = t.ramps.find((r) => r.isGapLaunch && Math.abs(signedTrackDelta(r.s, gap.s, t.length)) < 30);
+        assert.ok(launch, `Expected aligned launch ramp before gap ${gap.label} on ${mapSpec.id}`);
+      }
+    }
+
     const s0 = sampleTrackAt(t, 0);
     const sEnd = sampleTrackAt(t, t.length - 0.1);
     const gap = Math.hypot(s0.pos.x - sEnd.pos.x, s0.pos.y - sEnd.pos.y, s0.pos.z - sEnd.pos.z);
     assert.ok(gap < 0.6, `Seam gap too large on ${mapSpec.id}: ${gap}`);
   }
+
+  assert.ok(hasShort, 'Expected at least one short circuit (< 1000m)');
+  assert.ok(hasLong, 'Expected at least one long/endurance circuit (> 1800m)');
 });
